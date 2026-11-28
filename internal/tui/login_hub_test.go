@@ -160,6 +160,51 @@ func snap(t *testing.T, a *App, sim tcell.SimulationScreen) string {
 	return txt
 }
 
+// flatText joins wrapped rows so a long approved phrase can be matched
+// whole even when the conversation column is narrower than the sentence.
+func flatText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '│' || r == '▎' {
+			return ' '
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// leftText is the conversation/modal column only, so words from the
+// Cognition and Activity panes cannot break a phrase match.
+func leftText(sim tcell.SimulationScreen) string {
+	lines := strings.Split(screenText(sim), "\n")
+	cutCol := -1
+	for _, line := range lines {
+		for _, mark := range []string{"COGNITION", "ACTIVITY"} {
+			if i := strings.Index(line, mark); i >= 0 && (cutCol < 0 || i < cutCol) {
+				cutCol = i
+			}
+		}
+	}
+	var b strings.Builder
+	for _, line := range lines {
+		cut := len(line)
+		if cutCol >= 0 && cutCol < cut {
+			cut = cutCol
+		}
+		b.WriteString(strings.TrimRight(line[:cut], " "))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func leftFlat(t *testing.T, a *App, sim tcell.SimulationScreen) string {
+	t.Helper()
+	return flatText(func() string {
+		var txt string
+		onLoop(t, a, func() { txt = leftText(sim) })
+		return txt
+	}())
+}
+
 // colOf returns the column (in cells) where want first appears on screen.
 func colOf(t *testing.T, a *App, sim tcell.SimulationScreen, want string) int {
 	t.Helper()
@@ -210,7 +255,7 @@ func TestBuildLoginHubStates(t *testing.T) {
 		{"signed out", hubState{}, "Get started",
 			[]string{"Sign in to TJ Coder", "Use a different provider", "Configure providers"},
 			[]hubChoice{hubSignIn, hubUseProvider, hubConfigure},
-			"Sign in to use TJ Coder, or switch to another provider."},
+			"Sign in to use tjcoder/ergo, or switch to another provider."},
 		{"signed out with a waiting message", hubState{CanRetry: true}, "Get started",
 			[]string{"Sign in to TJ Coder", "Use a different provider", "Configure providers", "Try again"},
 			[]hubChoice{hubSignIn, hubUseProvider, hubConfigure, hubTryAgain}, ""},
@@ -228,7 +273,7 @@ func TestBuildLoginHubStates(t *testing.T) {
 		{"rejected key", hubState{Signed: true, Rejected: true, CanRetry: true}, "Sign in again",
 			[]string{"Sign in again", "Use a different provider", "Configure providers", "Try again"},
 			[]hubChoice{hubSignIn, hubUseProvider, hubConfigure, hubTryAgain},
-			"Your TJ Coder session is no longer valid."},
+			"Your tjcoder session is no longer valid."},
 		{"rejected key from the environment", hubState{Signed: true, Rejected: true, Env: true}, "Sign in again",
 			[]string{"Use a different provider", "Configure providers"},
 			[]hubChoice{hubUseProvider, hubConfigure}, "ERGO_API_KEY"},
@@ -253,17 +298,52 @@ func TestBuildLoginHubStates(t *testing.T) {
 			}
 		})
 	}
-	// The credit claim lives only on the first-run option.
+	// Exact approved subtexts for Get started.
 	req, _ := buildLoginHub(hubState{})
-	if req.Descriptions[0] != "New accounts get $5 credit automatically." {
-		t.Errorf("sign-in subtext = %q", req.Descriptions[0])
+	wantDesc := []string{
+		"New accounts get $5 credit automatically.",
+		"Switch to local Ollama, Ollama Cloud, or another you have added.",
+		"Add a BYOK OpenAI-compatible key, or edit the defaults.",
+	}
+	if fmt.Sprint(req.Descriptions) != fmt.Sprint(wantDesc) {
+		t.Errorf("get started subtexts = %q", req.Descriptions)
+	}
+	req, _ = buildLoginHub(hubState{CanRetry: true})
+	if req.Descriptions[3] != "Resend your last message after you sign in or switch." {
+		t.Errorf("try again subtext = %q", req.Descriptions[3])
+	}
+	req, _ = buildLoginHub(hubState{Signed: true, Rejected: true})
+	if req.Question != "Your tjcoder session is no longer valid." {
+		t.Errorf("rejected intro = %q", req.Question)
+	}
+	if req.Descriptions[0] != "Refresh your session. Your existing balance is unchanged." {
+		t.Errorf("sign in again subtext = %q", req.Descriptions[0])
+	}
+	req, _ = buildLoginHub(hubState{Signed: true, Email: "me@x.co", Balance: "$4.32"})
+	if req.Question != "Signed in as me@x.co\nBalance: $4.32" {
+		t.Errorf("account intro = %q", req.Question)
+	}
+	wantDesc = []string{
+		"Signs this device out, then sign in with a different email.",
+		"Revoke this device’s key and return to the start screen.",
+		"Keep this account; switch to Ollama or another provider.",
+		"Add or edit providers in /providers.",
+		"Check your balance or top up. Same as /balance.",
+	}
+	if fmt.Sprint(req.Descriptions) != fmt.Sprint(wantDesc) {
+		t.Errorf("account subtexts = %q", req.Descriptions)
+	}
+	req, _ = buildLoginHub(hubState{Signed: true})
+	if !strings.Contains(req.Question, "Balance: checking…") {
+		t.Errorf("unknown balance: %q", req.Question)
 	}
 }
 
 func TestBuildLoginHubSignOutCopyForEnvKey(t *testing.T) {
 	req, _ := buildLoginHub(hubState{Signed: true, Env: true})
-	if !strings.Contains(req.Descriptions[0], "ERGO_API_KEY") || strings.Contains(req.Descriptions[0], "Revoke") {
-		t.Errorf("env sign-out must not promise a revoke: %q", req.Descriptions[0])
+	want := "Signs out locally. Unset ERGO_API_KEY to finish — the key is not revoked."
+	if req.Descriptions[0] != want {
+		t.Errorf("env sign-out = %q", req.Descriptions[0])
 	}
 }
 
@@ -307,9 +387,10 @@ func TestLoginSlashOpensGetStartedWhenSignedOut(t *testing.T) {
 	typeLine(sim, "/login")
 	txt := waitCard(t, a, "GET STARTED")
 	for _, want := range []string{
-		"Sign in to use TJ Coder, or switch to another provider.",
+		"Sign in to use tjcoder/ergo, or switch to another provider.",
 		"Sign in to TJ Coder", "New accounts get $5 credit automatically.",
-		"Use a different provider", "Configure providers",
+		"Use a different provider", "Switch to local Ollama, Ollama Cloud, or another you have added.",
+		"Configure providers", "Add a BYOK OpenAI-compatible key, or edit the defaults.",
 	} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("card missing %q:\n%s", want, txt)
@@ -374,14 +455,17 @@ func TestLoginHubSignInOpensEmailFormFlushWithHeading(t *testing.T) {
 	waitCard(t, a, "GET STARTED")
 	injectKey(sim, tcell.KeyRune, '1') // Sign in to TJ Coder
 	waitScreen(t, a, sim, "SIGN IN")
-	waitScreen(t, a, sim, "Enter your email")
+	waitScreen(t, a, sim, "Send link")
 	txt := snap(t, a, sim)
+	flat := leftFlat(t, a, sim)
 	for _, want := range []string{
-		"Enter your email", "password needed",
-		"New here? Your account is created", "$5 credit",
-		"Email", "you@example.com", "Send sign-in link", "Cancel",
+		"Sign in to use tjcoder/ergo models.",
+		"New accounts get $5 credit automatically.",
+		"We'll email a one-time link and a short code to approve this device.",
+		"No password. The key stays on this device.",
+		"Email", "you@example.com", "Send link", "Cancel",
 	} {
-		if !strings.Contains(txt, want) {
+		if !strings.Contains(txt, want) && !strings.Contains(flat, want) {
 			t.Errorf("sign-in form missing %q:\n%s", want, txt)
 		}
 	}
@@ -399,7 +483,7 @@ func TestSignInFormRejectsBadEmailInline(t *testing.T) {
 	a, sim := startSimApp(t)
 	_ = g
 	onLoop(t, a, func() { a.handleLoginCommand() })
-	waitScreen(t, a, sim, "Send sign-in link")
+	waitScreen(t, a, sim, "Send link")
 	typeLine(sim, "nope") // type, then Enter moves to the button
 	injectKey(sim, tcell.KeyEnter, 0)
 	waitScreen(t, a, sim, "Enter a valid email address")
@@ -514,7 +598,7 @@ func TestLoginProviderShortcuts(t *testing.T) {
 
 	// "ergo" is the old name for the account.
 	typeLine(sim, "/login ergo")
-	waitScreen(t, a, sim, "Enter your email")
+	waitScreen(t, a, sim, "Sign in to use tjcoder/ergo models.")
 }
 
 func TestLoginTJCoderWhenSignedInJustSwitches(t *testing.T) {
@@ -584,6 +668,18 @@ func TestHelpAndPaletteMentionLoginProvider(t *testing.T) {
 	}
 }
 
+func TestHelpListsLoginProviderShortcut(t *testing.T) {
+	a, _ := startSimApp(t)
+	var help string
+	onLoop(t, a, func() {
+		a.handleSlashCommand("/help")
+		help = a.activity.GetText(false)
+	})
+	if !strings.Contains(help, "/login [provider]  sign in or switch provider") {
+		t.Errorf("help missing approved /login line:\n%s", help)
+	}
+}
+
 // ---- first message while signed out -------------------------------------
 
 func TestSignedOutStartupIsASoftHint(t *testing.T) {
@@ -591,7 +687,7 @@ func TestSignedOutStartupIsASoftHint(t *testing.T) {
 	a, _ := startUnsignedErgo(t, g)
 	onLoop(t, a, func() {
 		act := a.activity.GetText(true)
-		if !strings.Contains(act, "Not signed in — type /login to sign in or pick another provider") {
+		if !strings.Contains(act, "Not signed in to tjcoder. Type a message or /login to get started.") {
 			t.Errorf("missing hint:\n%s", act)
 		}
 		if strings.Contains(act, "Starting ergo sign-in") || strings.Contains(act, "cognition") {
@@ -636,15 +732,19 @@ func TestSignInOffersSendMyMessageAndDoesNotAutoSend(t *testing.T) {
 	typeLine(sim, "hello there")
 	waitCard(t, a, "GET STARTED")
 	injectKey(sim, tcell.KeyRune, '1') // Sign in to TJ Coder
-	waitScreen(t, a, sim, "Send sign-in link")
+	waitScreen(t, a, sim, "Send link")
 	for _, r := range "me@x.co" {
 		injectKey(sim, tcell.KeyRune, r)
 	}
-	injectKey(sim, tcell.KeyEnter, 0) // field -> Send sign-in link
+	injectKey(sim, tcell.KeyEnter, 0) // field -> Send link
 	injectKey(sim, tcell.KeyEnter, 0) // press it
-	waitScreen(t, a, sim, "You're signed in")
+	waitScreen(t, a, sim, "YOU'RE SIGNED IN")
 	txt := snap(t, a, sim)
-	for _, want := range []string{"$5.00 welcome credit added", "Your message is waiting:", "hello there", "Send my message", "Start chatting"} {
+	for _, want := range []string{
+		"✓  me@x.co", "◆  $5.00 welcome credit added",
+		"Your message is waiting:", "hello there",
+		"Send my message", "Start chatting",
+	} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("success screen missing %q:\n%s", want, txt)
 		}
@@ -681,7 +781,7 @@ func TestSignInWithoutWaitingMessageHasNoSendButton(t *testing.T) {
 	g := hubEnv(t)
 	a, sim := startUnsignedErgo(t, g)
 	onLoop(t, a, func() { a.beginDeviceLogin("me@x.co") })
-	waitScreen(t, a, sim, "You're signed in")
+	waitScreen(t, a, sim, "YOU'RE SIGNED IN")
 	if txt := snap(t, a, sim); strings.Contains(txt, "Send my message") || !strings.Contains(txt, "Start chatting") {
 		t.Errorf("buttons:\n%s", txt)
 	}
@@ -712,10 +812,17 @@ func TestSignInShowsCodeScreen(t *testing.T) {
 	g := hubEnv(t)
 	a, sim := startUnsignedErgo(t, g)
 	onLoop(t, a, func() { a.beginDeviceLogin("me@x.co") })
-	waitScreen(t, a, sim, "Check your email")
+	waitScreen(t, a, sim, "We emailed a link to")
 	txt := snap(t, a, sim)
-	for _, want := range []string{"ABCD-2345", "me@x.co", "https://x.example/verify", "Esc to cancel"} {
-		if !strings.Contains(txt, want) {
+	flat := leftFlat(t, a, sim)
+	for _, want := range []string{
+		"We emailed a link to me@x.co.",
+		"Enter this code on that page to approve this device:",
+		"ABCD-2345",
+		"Link: https://x.example/verify",
+		"Waiting for approval…", "Esc to cancel",
+	} {
+		if !strings.Contains(txt, want) && !strings.Contains(flat, want) {
 			t.Errorf("code screen missing %q:\n%s", want, txt)
 		}
 	}
@@ -730,10 +837,17 @@ func TestSignInFailureOffersTryAgainAndBack(t *testing.T) {
 	g.startStatus, g.startBody = http.StatusForbidden, bodySignupClosed
 	a, sim := startUnsignedErgo(t, g)
 	onLoop(t, a, func() { a.beginDeviceLogin("me@x.co") })
-	waitScreen(t, a, sim, "Sign-ups are closed for me@x.co")
+	waitScreen(t, a, sim, "Sign-up is closed for me@x.co")
 	txt := snap(t, a, sim)
-	for _, want := range []string{"Try again", "Back", "Try the email you signed up with,", "use a different provider."} {
-		if !strings.Contains(txt, want) {
+	flat := leftFlat(t, a, sim)
+	for _, want := range []string{
+		"SIGN-IN DIDN'T COMPLETE",
+		"Sign-up is closed for me@x.co.",
+		"If you already have an account, use that address.",
+		"Otherwise try a different email, or choose another provider.",
+		"Try again", "Back",
+	} {
+		if !strings.Contains(txt, want) && !strings.Contains(flat, want) {
 			t.Errorf("failure screen missing %q:\n%s", want, txt)
 		}
 	}
@@ -742,7 +856,7 @@ func TestSignInFailureOffersTryAgainAndBack(t *testing.T) {
 	}
 	// Try again -> the email form, prefilled.
 	injectKey(sim, tcell.KeyEnter, 0)
-	waitScreen(t, a, sim, "Send sign-in link")
+	waitScreen(t, a, sim, "Send link")
 	if !strings.Contains(snap(t, a, sim), "me@x.co") {
 		t.Errorf("email should be prefilled:\n%s", snap(t, a, sim))
 	}
@@ -753,7 +867,7 @@ func TestSignInFailureBackReturnsToHub(t *testing.T) {
 	g.startStatus, g.startBody = http.StatusForbidden, bodySignupClosed
 	a, sim := startUnsignedErgo(t, g)
 	onLoop(t, a, func() { a.beginDeviceLogin("me@x.co") })
-	waitScreen(t, a, sim, "Sign-ups are closed")
+	waitScreen(t, a, sim, "Sign-up is closed")
 	injectKey(sim, tcell.KeyTab, 0) // Try again -> Back
 	injectKey(sim, tcell.KeyEnter, 0)
 	waitCard(t, a, "GET STARTED")
@@ -769,7 +883,7 @@ func TestSignInFailureEscJustCloses(t *testing.T) {
 	g.startStatus, g.startBody = http.StatusForbidden, bodySignupClosed
 	a, sim := startUnsignedErgo(t, g)
 	onLoop(t, a, func() { a.beginDeviceLogin("me@x.co") })
-	waitScreen(t, a, sim, "Sign-ups are closed")
+	waitScreen(t, a, sim, "Sign-up is closed")
 	injectKey(sim, tcell.KeyEscape, 0)
 	waitFor(t, a, "closed", func() bool { return a.leftPane == nil && a.livePrompt == nil })
 }
@@ -782,7 +896,12 @@ func TestRejectedKeyOpensSignInAgainInsteadOfRedError(t *testing.T) {
 	a, sim := startSignedErgo(t, g)
 	typeLine(sim, "hello")
 	txt := waitCard(t, a, "SIGN IN AGAIN")
-	for _, want := range []string{"Your TJ Coder session is no longer valid.", "Sign in again", "Use a different provider", "Configure providers", "Try again"} {
+	for _, want := range []string{
+		"Your tjcoder session is no longer valid.",
+		"Sign in again", "Refresh your session. Your existing balance is unchanged.",
+		"Use a different provider", "Configure providers", "Try again",
+		"Resend your last message after you sign in or switch.",
+	} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("card missing %q:\n%s", want, txt)
 		}
@@ -848,7 +967,7 @@ func TestSwitchAccountSignsOutFirstThenAsksForEmail(t *testing.T) {
 	typeLine(sim, "/login")
 	waitCard(t, a, "TJ CODER ACCOUNT")
 	injectKey(sim, tcell.KeyRune, '1') // Switch account
-	waitScreen(t, a, sim, "Send sign-in link")
+	waitScreen(t, a, sim, "Send link")
 	if n := g.logoutHits.Load(); n != 1 {
 		t.Errorf("the old key must be revoked first (logout hits = %d)", n)
 	}
@@ -916,8 +1035,17 @@ func TestLoginCodeViewCompactOnNarrowPanes(t *testing.T) {
 	pal := darkPalette()
 	st := &auth.DeviceStart{UserCode: "ABCD-2345", VerificationURI: "https://x.example/verify"}
 	wide := plain(loginCodeViewW(pal, 80, 30, "me@x.co", st, time.Minute, false))
-	if !strings.Contains(wide, "┌───┬") || !strings.Contains(wide, "Check your email") {
+	if !strings.Contains(wide, "┌───┬") || !strings.Contains(wide, "We emailed a link to me@x.co.") {
 		t.Errorf("wide view:\n%s", wide)
+	}
+	for _, want := range []string{
+		"Enter this code on that page to approve this device:",
+		"Link: https://x.example/verify",
+		"Waiting for approval…  expires in 1:00  ·  Esc to cancel",
+	} {
+		if !strings.Contains(wide, want) {
+			t.Errorf("wide view missing %q:\n%s", want, wide)
+		}
 	}
 	narrow := plain(loginCodeViewW(pal, 38, 30, "me@x.co", st, time.Minute, false))
 	if strings.ContainsAny(narrow, "┌│└") {
@@ -939,7 +1067,13 @@ func TestLoginViewsFitShortPanes(t *testing.T) {
 	if strings.ContainsAny(short, "┌│└") || strings.Contains(short, "\n\n") {
 		t.Errorf("short pane layout:\n%s", short)
 	}
-	for _, want := range []string{"me@x.co", "ABCD-2345", "https://x.example/verify", "opened in your browser", "Esc to cancel"} {
+	for _, want := range []string{
+		"We emailed a link to me@x.co.",
+		"Enter this code on that page to approve this device:",
+		"ABCD-2345", "Link: https://x.example/verify",
+		"  (opened in your browser)",
+		"Waiting for approval…  expires in 1:00  ·  Esc to cancel",
+	} {
 		if !strings.Contains(short, want) {
 			t.Errorf("short view missing %q:\n%s", want, short)
 		}
@@ -952,7 +1086,7 @@ func TestLoginViewsFitShortPanes(t *testing.T) {
 	if strings.Contains(ok, "Key stored in") || strings.Contains(ok, "Your agents") || strings.Contains(ok, "\n\n") {
 		t.Errorf("short success view:\n%s", ok)
 	}
-	for _, want := range []string{"✓ You're signed in", "$5.00 welcome credit added", agents[0]} {
+	for _, want := range []string{"✓  me@x.co", "$5.00 welcome credit added", agents[0]} {
 		if !strings.Contains(ok, want) {
 			t.Errorf("short success view missing %q:\n%s", want, ok)
 		}
@@ -979,8 +1113,8 @@ func TestLoginSuccessViewAlignsAgents(t *testing.T) {
 	if len(cols) != 1 {
 		t.Errorf("descriptions should share one column, got %v:\n%s", cols, wide)
 	}
-	if !strings.Contains(wide, "/login account menu") {
-		t.Errorf("footer should point at the account menu:\n%s", wide)
+	if !strings.Contains(wide, "Type a message to start  ·  /model  ·  /balance  ·  /logout") {
+		t.Errorf("footer:\n%s", wide)
 	}
 	narrow := plain(loginSuccessViewW(pal, 40, 30, "me@x.co", false, 1234, agents, sel, "file"))
 	for _, name := range agents {

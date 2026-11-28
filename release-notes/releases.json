@@ -3,6 +3,21 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.286",
+      "date": "2026-11-28",
+      "title": "Restore the approved sign-in wording",
+      "summary": "The sign-in menu, email form, code and success screens, and failure messages now use the approved wording. Layout for short and narrow terminals, environment-key handling, and heading alignment are unchanged.",
+      "changes": {
+        "changed": [
+          {
+            "text": "Sign-in copy matches the approved wording: the /login menu, the email form, Contacting TJ Coder AI Labs, the code and success screens, and every failure message.",
+            "details": "Startup now says to type a message or /login to get started. Help lists /login [provider]  sign in or switch provider. A signed-in session shows Balance: checking… until the wallet is known. Switch account signs this device out first. Failures are titled Sign-in didn't complete and offer Try again and Back.",
+            "commands": ["/login", "/logout", "/providers"]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.285",
       "date": "2026-11-28",
       "title": "One sign-in menu for /login, a first message, and a rejected key",

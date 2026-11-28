@@ -48,25 +48,35 @@ func TestFriendlyLoginError(t *testing.T) {
 		headline string
 		next     string
 	}{
-		{"expired", auth.ErrExpired, "expired", "Try again"},
-		{"signup closed", fmt.Errorf("%w: invite only", auth.ErrSignupClosed), "closed for a@b.co", "different provider"},
-		{"rate limited", &auth.RateLimitedError{RetryAfter: 90 * time.Second}, "Too many", "1m30s"},
-		{"rate limited no hint", &auth.RateLimitedError{}, "Too many", "few minutes"},
-		{"denied", auth.ErrDenied, "declined", "Try again"},
-		{"network", errors.New("could not reach the ergo gateway: dial tcp: refused"), "Can't reach TJ Coder AI Labs", "connection"},
-		{"other", errors.New("boom"), "didn't go through", "Try again"},
+		{"expired", auth.ErrExpired, "That code expired.", "Codes last about 15 minutes. Try again to get a new one."},
+		{"signup closed", fmt.Errorf("%w: invite only", auth.ErrSignupClosed), "Sign-up is closed for a@b.co.", "If you already have an account, use that address. Otherwise try a different email, or choose another provider."},
+		{"rate limited", &auth.RateLimitedError{RetryAfter: 90 * time.Second}, "Too many sign-in attempts.", "Wait 1m30s, then try again."},
+		{"rate limited no hint", &auth.RateLimitedError{}, "Too many sign-in attempts.", "Wait a few minutes, then try again."},
+		{"denied", auth.ErrDenied, "That sign-in was declined in the browser.", "Nothing was signed in. Try again if that was a mistake."},
+		{"network", errors.New("could not reach the ergo gateway: dial tcp: refused"), "Can't reach TJ Coder AI Labs right now.", "Check your internet connection, then try again."},
+		{"other", errors.New("boom"), "Sign-in didn't go through.", "Try again. If it keeps happening, see https://dashboard.tjcoder.com."},
 	}
 	for _, c := range cases {
 		f := friendlyLoginError(c.err, "a@b.co")
-		if !strings.Contains(f.Headline, c.headline) {
-			t.Errorf("%s: headline %q missing %q", c.name, f.Headline, c.headline)
+		if f.Headline != c.headline {
+			t.Errorf("%s: headline %q, want %q", c.name, f.Headline, c.headline)
 		}
-		if !strings.Contains(f.Next, c.next) {
-			t.Errorf("%s: next %q missing %q", c.name, f.Next, c.next)
+		if f.Next != c.next {
+			t.Errorf("%s: next %q, want %q", c.name, f.Next, c.next)
 		}
 		if f.Next == "" {
 			t.Errorf("%s: every failure needs a next step", c.name)
 		}
+	}
+	t.Setenv("ERGO_BASE_URL", "https://staging.example")
+	net := friendlyLoginError(errors.New("could not reach the ergo gateway"), "a@b.co")
+	if net.Detail != "ERGO_BASE_URL=https://staging.example" || !strings.Contains(net.Next, "internet connection") {
+		t.Errorf("ERGO_BASE_URL should be dim detail only: %+v", net)
+	}
+	t.Setenv("ERGO_BASE_URL", "")
+	net = friendlyLoginError(errors.New("could not reach the ergo gateway"), "a@b.co")
+	if net.Detail != "" {
+		t.Errorf("no ERGO_BASE_URL detail when unset: %q", net.Detail)
 	}
 	v := plain(loginFailureView(darkPalette(), friendlyLoginError(auth.ErrExpired, "a@b.co")))
 	if !strings.Contains(v, "✗") || !strings.Contains(v, "Next:") {
@@ -81,9 +91,9 @@ func TestLoginSuccessView(t *testing.T) {
 	v := loginSuccessView(pal, "me@x.co", true, 500, agents, sel, "the OS keychain")
 	p := plain(v)
 	for _, want := range []string{
-		"✓ You're signed in", "me@x.co", "$5.00 welcome credit added",
+		"✓  me@x.co", "$5.00 welcome credit added",
 		"● " + sel, "Your agents", "fast and economical",
-		"Type a message to start", "/model", "/balance", "/login account menu",
+		"Type a message to start  ·  /model  ·  /balance  ·  /logout",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("success view missing %q:\n%s", want, p)

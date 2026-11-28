@@ -1121,7 +1121,7 @@ func (a *App) build() {
 	signedOut := false
 	if e, ok := a.provider.(*client.Ergo); ok && !e.Authenticated() {
 		signedOut = true
-		a.appendActivity("Not signed in — type /login to sign in or pick another provider")
+		a.appendActivity("Not signed in to tjcoder. Type a message or /login to get started.")
 	}
 	a.refreshErgoBalanceAsync()
 	a.appendActivity("Enabled tools: " + strings.Join(a.enabledToolList(), ", "))
@@ -2484,7 +2484,7 @@ func (a *App) showHelp() {
 		"  /use <name>           set the active workspace\n" +
 		"\n" +
 		"Gateway\n" +
-		"  /login [provider]     sign in or switch     /logout     sign out\n" +
+		"  /login [provider]  sign in or switch provider    /logout     sign out\n" +
 		"  /balance              wallet and top-up     /providers  manage providers\n" +
 		"  /usage                session token usage and cost by model\n" +
 		"\n" +

@@ -77,14 +77,28 @@ func buildLoginHub(st hubState) (tools.PromptRequest, []hubChoice) {
 		req.Options = append(req.Options, label)
 		req.Descriptions = append(req.Descriptions, desc)
 	}
+	// Provider-option subtexts differ once the user is signed in (they
+	// already have an account) versus Get started / Sign in again.
+	useProviderOut := "Switch to local Ollama, Ollama Cloud, or another you have added."
+	useProviderIn := "Keep this account; switch to Ollama or another provider."
+	configureOut := "Add a BYOK OpenAI-compatible key, or edit the defaults."
+	configureIn := "Add or edit providers in /providers."
+	tryAgainDesc := "Resend your last message after you sign in or switch."
+
 	switch {
 	case st.Signed && st.Rejected:
 		req.Title = "Sign in again"
-		req.Question = "Your TJ Coder session is no longer valid."
+		req.Question = "Your tjcoder session is no longer valid."
 		if st.Env {
+			// The environment key cannot be replaced from here.
 			req.Question += "\nThe key in ERGO_API_KEY was rejected. Update or unset it, then restart."
 		} else {
-			add(hubSignIn, "Sign in again", "Get a fresh session for this device.")
+			add(hubSignIn, "Sign in again", "Refresh your session. Your existing balance is unchanged.")
+		}
+		add(hubUseProvider, "Use a different provider", useProviderOut)
+		add(hubConfigure, "Configure providers", configureOut)
+		if st.CanRetry {
+			add(hubTryAgain, "Try again", tryAgainDesc)
 		}
 	case st.Signed:
 		req.Title = "TJ Coder account"
@@ -94,28 +108,31 @@ func buildLoginHub(st hubState) (tools.PromptRequest, []hubChoice) {
 		}
 		if st.Balance != "" {
 			lines = append(lines, "Balance: "+st.Balance)
+		} else {
+			lines = append(lines, "Balance: checking…")
 		}
 		req.Question = strings.Join(lines, "\n")
 		if !st.Env {
-			add(hubSwitchAccount, "Switch account", "Sign out this device first, then sign in with another email.")
+			// Sign-out-first adjustment of the approved Switch account subtext.
+			add(hubSwitchAccount, "Switch account", "Signs this device out, then sign in with a different email.")
 		}
-		signOutDesc := "Revoke this device's key and return to the start screen."
+		signOutDesc := "Revoke this device’s key and return to the start screen."
 		if st.Env {
-			signOutDesc = "Clear the local sign-in. Unset ERGO_API_KEY to finish; that key is not revoked."
+			signOutDesc = "Signs out locally. Unset ERGO_API_KEY to finish — the key is not revoked."
 		}
 		add(hubSignOut, "Sign out", signOutDesc)
+		add(hubUseProvider, "Use a different provider", useProviderIn)
+		add(hubConfigure, "Configure providers", configureIn)
+		add(hubWallet, "Open wallet", "Check your balance or top up. Same as /balance.")
 	default:
 		req.Title = "Get started"
-		req.Question = "Sign in to use TJ Coder, or switch to another provider."
+		req.Question = "Sign in to use tjcoder/ergo, or switch to another provider."
 		add(hubSignIn, "Sign in to TJ Coder", "New accounts get $5 credit automatically.")
-	}
-	add(hubUseProvider, "Use a different provider", "Switch to Ollama, Ollama Cloud, or another provider you've added.")
-	add(hubConfigure, "Configure providers", "Add a BYOK OpenAI-compatible key, or edit the defaults.")
-	if st.Signed && !st.Rejected {
-		add(hubWallet, "Open wallet", "Check your balance or top up. Same as /balance.")
-	}
-	if st.CanRetry {
-		add(hubTryAgain, "Try again", "Resend your last message.")
+		add(hubUseProvider, "Use a different provider", useProviderOut)
+		add(hubConfigure, "Configure providers", configureOut)
+		if st.CanRetry {
+			add(hubTryAgain, "Try again", tryAgainDesc)
+		}
 	}
 	return req, choices
 }

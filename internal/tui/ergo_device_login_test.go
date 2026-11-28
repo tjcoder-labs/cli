@@ -28,8 +28,14 @@ func TestPlausibleEmail(t *testing.T) {
 
 func TestLoginCodeViewShowsCodeAndURL(t *testing.T) {
 	st := &auth.DeviceStart{UserCode: "ABCD-2345", VerificationURI: "https://x.example/cli/auth/verify", ExpiresIn: 900}
-	v := loginCodeView(darkPalette(), "me@x.co", st, 14*time.Minute+5*time.Second, true)
-	for _, want := range []string{"Check your email", "ABCD-2345", "https://x.example/cli/auth/verify", "me@x.co", "14:05", "opened in your browser"} {
+	v := plain(loginCodeView(darkPalette(), "me@x.co", st, 14*time.Minute+5*time.Second, true))
+	for _, want := range []string{
+		"We emailed a link to me@x.co.",
+		"Enter this code on that page to approve this device:",
+		"ABCD-2345", "Link: https://x.example/cli/auth/verify",
+		"14:05", "  (opened in your browser)",
+		"Waiting for approval…  expires in 14:05  ·  Esc to cancel",
+	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("view missing %q:\n%s", want, v)
 		}

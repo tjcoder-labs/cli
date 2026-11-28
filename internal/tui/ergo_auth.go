@@ -70,9 +70,13 @@ func deviceClient() *auth.DeviceClient {
 	return &auth.DeviceClient{BaseURL: ergoBaseURL(), ClientName: "ergo-cli"}
 }
 
-// signInIntro is the copy above the email field.
-const signInIntro = "  Enter your email — we'll send a link, no password needed.\n" +
-	"  New here? Your account is created automatically, with $5 credit."
+// signInIntro is the approved copy above the email field. The privacy
+// note sits with it (rather than between the field and the buttons) so
+// Enter still moves from the field to Send link, and on a short pane
+// the field and buttons stay on screen.
+const signInIntro = "  Sign in to use tjcoder/ergo models.\n" +
+	"  New accounts get $5 credit automatically.\n\n" +
+	"  We'll email a one-time link and a short code to approve this device. No password. The key stays on this device."
 
 // handleLoginCommand opens the email form that starts the device-code
 // sign-in: ask for an email, show the code + URL, and poll until the user
@@ -99,19 +103,17 @@ func (a *App) openSignInForm(prefill string) {
 			intro.SetBorderPadding(1, 0, 0, 0)
 		}
 	}
-	status := tview.NewTextView().SetDynamicColors(true)
-	status.SetBackgroundColor(a.palette.BgInput)
-
 	form := a.newModalForm(nil)
+	form.SetBorderPadding(0, 0, 2, 0)
 	email := strings.TrimSpace(prefill)
 	form.AddInputField("Email", email, 0, nil, func(s string) { email = strings.TrimSpace(s) })
 	if f, ok := form.GetFormItem(0).(*tview.InputField); ok {
 		f.SetPlaceholder("you@example.com")
 		f.SetPlaceholderStyle(tcell.StyleDefault.Foreground(a.palette.TextDim).Background(a.palette.BgSelect))
 	}
-	form.AddButton("Send sign-in link", func() {
+	form.AddButton("Send link", func() {
 		if !plausibleEmail(email) {
-			status.SetText(fmt.Sprintf("  [%s::b]✗[-:-:-] Enter a valid email address, like you@example.com", a.palette.HexAlert))
+			intro.SetText(fmt.Sprintf("  [%s::b]✗[-:-:-] Enter a valid email address, like you@example.com\n\n", a.palette.HexAlert) + signInIntro)
 			return
 		}
 		a.beginDeviceLogin(email)
@@ -122,16 +124,30 @@ func (a *App) openSignInForm(prefill string) {
 	// clipped, never the field or the buttons.
 	panel := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(intro, 0, 1, false).
-		AddItem(status, 1, 0, false).
 		AddItem(form, signInFormRows, 0, true)
 	panel.SetBackgroundColor(a.palette.BgInput)
 	a.showModal("Sign in", panel)
 	a.tv.SetFocus(form)
 }
 
-// signInFormRows is the height of the email form: padding, the field, a
-// gap, the buttons, padding.
-const signInFormRows = 5
+// signInFormRows is the height of the email form with tight padding:
+// the field, a gap, and the buttons. Kept small so the approved intro
+// and note above it stay visible on a short conversation pane.
+const signInFormRows = 3
+
+// loginButtonRows is the height of the Cancel / result button bar. It is
+// tighter than a normal modal form so the sign-in copy above it stays on
+// a short conversation pane; the buttons themselves are unchanged.
+const loginButtonRows = 2
+
+func (a *App) newLoginButtons(onCancel func()) *tview.Form {
+	if onCancel == nil {
+		onCancel = a.closeModal
+	}
+	form := a.newModalForm(onCancel)
+	form.SetBorderPadding(0, 0, 2, 0)
+	return form
+}
 
 func (a *App) beginDeviceLogin(email string) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -150,11 +166,11 @@ func (a *App) beginDeviceLogin(email string) {
 		a.appendActivity("Sign-in cancelled")
 		a.closeModal()
 	}
-	btns := a.newModalForm(cancelLogin)
+	btns := a.newLoginButtons(cancelLogin)
 	btns.AddButton("Cancel", cancelLogin)
 	panel := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(view, 0, 1, false).
-		AddItem(btns, 3, 0, true)
+		AddItem(btns, loginButtonRows, 0, true)
 	panel.SetBackgroundColor(a.palette.BgInput)
 	a.showModal("Sign in", panel)
 
@@ -176,7 +192,7 @@ func (a *App) beginDeviceLogin(email string) {
 				finish()
 				f := friendlyLoginError(err, email)
 				a.appendActivity(fmt.Sprintf("[%s::b]✗ sign-in failed[-::B]: %s", a.palette.HexAlert, f.Headline))
-				a.showLoginResult("Sign in", loginFailureView(a.palette, f), failureButtons...)
+				a.showLoginResult("Sign-in didn't complete", loginFailureView(a.palette, f), failureButtons...)
 			})
 		}
 		st, err := dc.Start(ctx, email)
@@ -236,11 +252,11 @@ func (a *App) beginDeviceLogin(email string) {
 			if saveErr != nil {
 				a.appendActivity(fmt.Sprintf("[%s::b]✗ sign-in failed[-::B]: could not store the key: %v", a.palette.HexAlert, saveErr))
 				f := loginFailure{
-					Headline: "Signed in, but the key couldn't be saved.",
+					Headline: "You're signed in, but this device couldn't store the key.",
 					Detail:   saveErr.Error(),
-					Next:     "Set ERGO_API_KEY in your environment, or fix the permissions on your config directory, then choose Try again.",
+					Next:     "Set ERGO_API_KEY, or fix permissions on your config directory, then try again.",
 				}
-				a.showLoginResult("Sign in", loginFailureView(a.palette, f), failureButtons...)
+				a.showLoginResult("Sign-in didn't complete", loginFailureView(a.palette, f), failureButtons...)
 				return
 			}
 			// Non-secret profile for the per-turn metadata block.

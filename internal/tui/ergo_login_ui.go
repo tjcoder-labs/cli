@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -80,28 +81,33 @@ func loginCodeViewW(pal Palette, width, height int, email string, st *auth.Devic
 	}
 	openedNote := ""
 	if opened {
-		openedNote = " (opened in your browser)"
+		openedNote = "  (opened in your browser)"
 	}
 	if remaining < 0 {
 		remaining = 0
 	}
 	mins := int(remaining.Minutes())
 	secs := int(remaining.Seconds()) % 60
+	link := "Link: " + tview.Escape(uri) + openedNote
+	wait := fmt.Sprintf("Waiting for approval…  expires in %d:%02d  ·  Esc to cancel", mins, secs)
 	var b strings.Builder
-	if (width > 0 && width < compactLoginWidth) || (height > 0 && height < compactLoginHeight) {
-		fmt.Fprintf(&b, "  [::b]Check your email[-:-:-] — we sent a sign-in link to [::b]%s[-:-:-].\n", tview.Escape(email))
-		fmt.Fprintf(&b, "  Enter this code to approve: [%s::b]%s[-:-:-]\n", pal.HexPurple, st.UserCode)
-		fmt.Fprintf(&b, "  Or open: %s%s\n", tview.Escape(uri), openedNote)
-		fmt.Fprintf(&b, "  [%s]Waiting… expires in %d:%02d · Esc to cancel[-]\n", pal.HexDim, mins, secs)
+	compact := (width > 0 && width < compactLoginWidth) || (height > 0 && height < compactLoginHeight)
+	if compact {
+		// Same wording as the full screen; drop boxes and spacer rows so
+		// the email, code, link, and countdown stay on a short or narrow pane.
+		fmt.Fprintf(&b, "  We emailed a link to [::b]%s[-:-:-].\n", tview.Escape(email))
+		b.WriteString("  Enter this code on that page to approve this device:\n")
+		fmt.Fprintf(&b, "  [%s::b]%s[-:-:-]\n", pal.HexPurple, st.UserCode)
+		fmt.Fprintf(&b, "  %s\n", link)
+		fmt.Fprintf(&b, "  [%s]%s[-]\n", pal.HexDim, wait)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "\n  [::b]Check your email[-:-:-]\n\n")
-	fmt.Fprintf(&b, "  We sent a sign-in link to [::b]%s[-:-:-].\n", tview.Escape(email))
-	b.WriteString("  Open it and enter this code to approve this device:\n\n")
+	fmt.Fprintf(&b, "\n  We emailed a link to [::b]%s[-:-:-].\n\n", tview.Escape(email))
+	b.WriteString("  Enter this code on that page to approve this device:\n\n")
 	fmt.Fprintf(&b, "%s\n\n", codeBoxes(pal, st.UserCode))
-	fmt.Fprintf(&b, "      [%s]Code  [-][%s::b]%s[-:-:-]\n\n", pal.HexDim, pal.HexPurple, st.UserCode)
-	fmt.Fprintf(&b, "  Or open the approval page yourself:\n  %s%s\n\n", tview.Escape(uri), openedNote)
-	fmt.Fprintf(&b, "  [%s]Waiting for approval…  expires in %d:%02d · Esc to cancel[-]\n", pal.HexDim, mins, secs)
+	fmt.Fprintf(&b, "      [%s::b]%s[-:-:-]\n\n", pal.HexPurple, st.UserCode)
+	fmt.Fprintf(&b, "  %s\n\n", link)
+	fmt.Fprintf(&b, "  [%s]%s[-]\n", pal.HexDim, wait)
 	return b.String()
 }
 
@@ -120,54 +126,60 @@ func friendlyLoginError(err error, email string) loginFailure {
 	switch {
 	case errors.Is(err, auth.ErrSignupClosed):
 		f := loginFailure{
-			Headline: fmt.Sprintf("Sign-ups are closed for %s.", email),
-			Next:     "Try the email you signed up with, or use a different provider.",
+			Headline: fmt.Sprintf("Sign-up is closed for %s.", email),
+			Next:     "If you already have an account, use that address. Otherwise try a different email, or choose another provider.",
 		}
 		if i := strings.Index(msg, ": "); i >= 0 && strings.Contains(msg, auth.ErrSignupClosed.Error()) {
 			f.Detail = strings.TrimSpace(msg[i+2:])
 		}
 		return f
 	case errors.As(err, &rl):
-		wait := "in a few minutes"
+		wait := "a few minutes"
 		if rl.RetryAfter > 0 {
-			wait = "in " + rl.RetryAfter.Round(time.Second).String()
+			wait = rl.RetryAfter.Round(time.Second).String()
 		}
 		return loginFailure{
 			Headline: "Too many sign-in attempts.",
-			Next:     "Take a short break, then choose Try again " + wait + ".",
+			Next:     "Wait " + wait + ", then try again.",
 		}
 	case errors.Is(err, auth.ErrExpired):
 		return loginFailure{
-			Headline: "That sign-in code expired.",
-			Next:     "Codes last about 15 minutes. Choose Try again to get a fresh one.",
+			Headline: "That code expired.",
+			Next:     "Codes last about 15 minutes. Try again to get a new one.",
 		}
 	case errors.Is(err, auth.ErrDenied):
 		return loginFailure{
-			Headline: "The sign-in request was declined in your browser.",
-			Next:     "If that wasn't you, nothing was signed in. To start over, choose Try again.",
+			Headline: "That sign-in was declined in the browser.",
+			Next:     "Nothing was signed in. Try again if that was a mistake.",
 		}
 	case errors.As(err, &netErr), strings.Contains(msg, "could not reach"), strings.Contains(msg, "lost contact"):
-		return loginFailure{
+		f := loginFailure{
 			Headline: "Can't reach TJ Coder AI Labs right now.",
-			Detail:   msg,
-			Next:     "Check your internet connection (and ERGO_BASE_URL if you set it), then choose Try again.",
+			Next:     "Check your internet connection, then try again.",
 		}
+		if v := strings.TrimSpace(os.Getenv("ERGO_BASE_URL")); v != "" {
+			f.Detail = "ERGO_BASE_URL=" + v
+		}
+		return f
 	}
 	return loginFailure{
 		Headline: "Sign-in didn't go through.",
 		Detail:   msg,
-		Next:     "Choose Try again. If it keeps happening, check https://dashboard.tjcoder.com.",
+		Next:     "Try again. If it keeps happening, see https://dashboard.tjcoder.com.",
 	}
 }
 
 // loginFailureView renders a friendly failure card.
 func loginFailureView(pal Palette, f loginFailure) string {
+	// Tight spacing so the headline, the next step, and the buttons all
+	// stay on a short conversation pane (the approved next-step lines
+	// wrap to three or four rows).
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n  [%s::b]✗ %s[-:-:-]\n", pal.HexAlert, tview.Escape(f.Headline))
+	fmt.Fprintf(&b, "  [%s::b]✗ %s[-:-:-]\n", pal.HexAlert, tview.Escape(f.Headline))
 	if f.Detail != "" {
-		fmt.Fprintf(&b, "\n  [%s]%s[-]\n", pal.HexDim, tview.Escape(f.Detail))
+		fmt.Fprintf(&b, "  [%s]%s[-]\n", pal.HexDim, tview.Escape(f.Detail))
 	}
-	fmt.Fprintf(&b, "\n  [%s::b]Next:[-:-:-] %s\n", pal.HexPurple, tview.Escape(f.Next))
+	fmt.Fprintf(&b, "  [%s::b]Next:[-:-:-] %s\n", pal.HexPurple, tview.Escape(f.Next))
 	return b.String()
 }
 
@@ -188,12 +200,12 @@ func loginSuccessViewW(pal Palette, width, height int, email string, welcomeGran
 		gap = ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  [%s::b]✓ You're signed in[-:-:-]  [%s]%s[-]\n", gap, pal.HexPurple, pal.HexDim, tview.Escape(email))
+	fmt.Fprintf(&b, "%s  [%s::b]✓  %s[-:-:-]\n", gap, pal.HexPurple, tview.Escape(email))
 	credit := fmt.Sprintf("Balance: %s", formatCents(balanceCents))
 	if welcomeGranted {
 		credit = "$5.00 welcome credit added"
 	}
-	fmt.Fprintf(&b, "  [%s]◆[-] %s\n", pal.HexPurple, credit)
+	fmt.Fprintf(&b, "  [%s]◆  %s[-]\n", pal.HexPurple, credit)
 	if !short {
 		fmt.Fprintf(&b, "  [%s]Key stored in %s[-]\n", pal.HexDim, tview.Escape(store))
 	}
@@ -223,7 +235,7 @@ func loginSuccessViewW(pal Palette, width, height int, email string, welcomeGran
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "\n  [%s]Type a message to start  ·  /model switch agent  ·  /balance  ·  /login account menu[-]\n", pal.HexDim)
+	fmt.Fprintf(&b, "\n  [%s]Type a message to start  ·  /model  ·  /balance  ·  /logout[-]\n", pal.HexDim)
 	return b.String()
 }
 
@@ -241,7 +253,7 @@ func (a *App) showLoginResult(title, text string, buttons ...resultButton) {
 	view.SetBackgroundColor(a.palette.BgInput)
 	view.SetTextColor(a.palette.TextMain)
 	view.SetText(text)
-	btns := a.newModalForm(nil)
+	btns := a.newLoginButtons(nil)
 	for _, bt := range buttons {
 		bt := bt
 		btns.AddButton(bt.Label, func() {
@@ -253,7 +265,7 @@ func (a *App) showLoginResult(title, text string, buttons ...resultButton) {
 	}
 	panel := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(view, 0, 1, false).
-		AddItem(btns, 3, 0, true)
+		AddItem(btns, loginButtonRows, 0, true)
 	panel.SetBackgroundColor(a.palette.BgInput)
 	a.showModal(title, panel)
 }

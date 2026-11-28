@@ -4,6 +4,15 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.286 — 2026-11-28
+
+**Restore the approved sign-in wording.** The sign-in menu, email form, code and success screens, and failure messages now use the approved wording. Layout for short and narrow terminals, environment-key handling, and heading alignment are unchanged.
+
+### Changed
+
+- Sign-in copy matches the approved wording: the /login menu, the email form, Contacting TJ Coder AI Labs, the code and success screens, and every failure message. (`/login`, `/logout`, `/providers`)
+  Startup now says to type a message or /login to get started. Help lists /login [provider]  sign in or switch provider. A signed-in session shows Balance: checking… until the wallet is known. Switch account signs this device out first. Failures are titled Sign-in didn't complete and offer Try again and Back.
+
 ## 0.9.285 — 2026-11-28
 
 **One sign-in menu for /login, a first message, and a rejected key.** /login is now a single sign-in menu: sign in, switch account, sign out, pick another provider, or open the wallet. The same menu appears when you send a first message while signed out and when the gateway rejects your key, instead of a red error. Coder no longer opens a sign-in form on launch.
