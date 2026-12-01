@@ -149,6 +149,12 @@ type State struct {
 	// Usage is the cumulative token usage (and known cost) of the
 	// session; nil in session files written before usage tracking.
 	Usage *UsageStats `json:"usage,omitempty"`
+
+	// FormatVersion records the on-disk layout version (see split.go).
+	// Defaults to FormatV1 for stores that predate the field. Save writes
+	// CurrentFormat. Old binaries ignore this field; new binaries use it to
+	// decide whether to prefer split files over inline arrays.
+	FormatVersion int `json:"format_version,omitempty"`
 }
 
 // NewSessionID returns a random, URL-safe session id ("cs_" + 24 hex).
@@ -200,6 +206,7 @@ func LoadFile(path string) (State, bool, error) {
 		Memories          []Memory             `json:"memories,omitempty"`
 		BackgroundJobs    []BackgroundJob      `json:"background_jobs,omitempty"`
 		Usage             *UsageStats          `json:"usage,omitempty"`
+		FormatVersion     int                  `json:"format_version,omitempty"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return state, true, fmt.Errorf("session: decode %s: %w", path, err)
@@ -222,7 +229,17 @@ func LoadFile(path string) (State, bool, error) {
 	state.Memories = raw.Memories
 	state.BackgroundJobs = raw.BackgroundJobs
 	state.Usage = raw.Usage
+	state.FormatVersion = ensureFormatVersion(raw.FormatVersion)
 	state.Transcript = parseTranscript(raw.Transcript)
+
+	// Prefer the split artifacts when present. The inline arrays remain
+	// authoritative for stores written by older binaries (no split files),
+	// so readSplitFiles only overrides when it actually finds data. Only the
+	// canonical session.json gets split artifacts; sub-session files load
+	// inline only.
+	if isCanonicalSessionPath(path) {
+		readSplitFiles(rootFromSessionPath(path), &state)
+	}
 	return state, true, nil
 }
 
@@ -290,10 +307,20 @@ func Save(workspaceRoot string, state State) error {
 // SaveFile writes the state to an explicit session.json path (used by
 // `coder ask --session <path>` to persist subsessions). Same atomic
 // write semantics as Save.
+//
+// When the state's FormatVersion is >= FormatV2, SaveFile also writes the
+// split artifacts (transcript.jsonl, history.jsonl, memories/<id>.json)
+// under the same .ergo-cli-go directory. The inline arrays in session.json
+// are still written so older binaries can read the store; the split files
+// are what newer binaries prefer on the next load.
 func SaveFile(path string, state State) error {
 	if path == "" {
 		return fmt.Errorf("session: empty path")
 	}
+	// Stamp the version so the next load can branch. Zero (unspecified) is
+	// treated as V1 by Load; Save always records the current format.
+	state.FormatVersion = CurrentFormat
+
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -324,7 +351,26 @@ func SaveFile(path string, state State) error {
 		os.Remove(tmpName)
 		return err
 	}
+
+	// Split artifacts are a best-effort optimization: a failure here must
+	// not fail the save (session.json with inline arrays is already on
+	// disk and coherent). Only the canonical session.json path gets split
+	// files — sub-session files (e.g. .ergo-cli-go/delegations/<id>.json)
+	// must not clobber the main workspace's transcript/history/memories.
+	if isCanonicalSessionPath(path) {
+		writeSplitFiles(rootFromSessionPath(path), state)
+	}
 	return nil
+}
+
+// isCanonicalSessionPath reports whether path is the workspace's main
+// session.json (as opposed to a sub-session file under delegations/).
+func isCanonicalSessionPath(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	return filepath.Base(abs) == FileName
 }
 
 // EnsureDir creates the .ergo-cli-go directory if it doesn't already

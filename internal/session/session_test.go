@@ -60,6 +60,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if err := Save(tmp, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
+	// Save stamps FormatVersion=CurrentFormat; the in-memory input was zero.
+	in.FormatVersion = CurrentFormat
 	out, exists, err := Load(tmp)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
