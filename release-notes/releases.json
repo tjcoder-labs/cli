@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.293",
+      "date": "2026-12-04",
+      "title": "Rainbow theme",
+      "summary": "A modern multi-marker rainbow theme is available in /themes.",
+      "changes": {
+        "added": [
+          {
+            "text": "/themes includes rainbow, a modern multi-colour palette.",
+            "details": "Magenta, cyan, violet and indigo accents on deep charcoal backgrounds. Markers are explicit and editable in themes/rainbow.json.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.292",
       "date": "2026-12-04",
       "title": "Drop Coder says label",
