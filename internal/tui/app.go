@@ -1636,7 +1636,7 @@ func (a *App) refreshStatusIndicator() {
 	}
 	status := fmt.Sprintf(
 		"[%s::b]%s[-:-:-] [%s]·[-] [%s::b]%s[-:-:-] · %s   [%s][Ctl+A][-] switch agent",
-		a.palette.HexLavender, agentName,
+		a.palette.HexViolet, agentName,
 		a.palette.HexDim, a.palette.HexLavender, modelName,
 		account, a.palette.HexLavender,
 	)
