@@ -253,11 +253,11 @@ func TestBuildLoginHubStates(t *testing.T) {
 		quest   string
 	}{
 		{"signed out", hubState{}, "Get started",
-			[]string{"Sign in to TJ Coder", "Use a different provider", "Configure providers"},
+			[]string{"Sign in to TJ Coder", "Use a local or other provider", "Add a provider"},
 			[]hubChoice{hubSignIn, hubUseProvider, hubConfigure},
-			"Sign in to use tjcoder/ergo, or switch to another provider."},
+			"@tjcoder/cli uses the TJ Coder AI gateway for cloud models. New accounts get $5 credit. Or skip sign-in and use a local provider."},
 		{"signed out with a waiting message", hubState{CanRetry: true}, "Get started",
-			[]string{"Sign in to TJ Coder", "Use a different provider", "Configure providers", "Try again"},
+			[]string{"Sign in to TJ Coder", "Use a local or other provider", "Add a provider", "Try again"},
 			[]hubChoice{hubSignIn, hubUseProvider, hubConfigure, hubTryAgain}, ""},
 		{"signed in", hubState{Signed: true, Email: "me@x.co", Balance: "$4.32"}, "TJ Coder account",
 			[]string{"Switch account", "Sign out", "Use a different provider", "Configure providers", "Open wallet"},
@@ -273,7 +273,7 @@ func TestBuildLoginHubStates(t *testing.T) {
 		{"rejected key", hubState{Signed: true, Rejected: true, CanRetry: true}, "Sign in again",
 			[]string{"Sign in again", "Use a different provider", "Configure providers", "Try again"},
 			[]hubChoice{hubSignIn, hubUseProvider, hubConfigure, hubTryAgain},
-			"Your tjcoder session is no longer valid."},
+			"Your TJ Coder session is no longer valid."},
 		{"rejected key from the environment", hubState{Signed: true, Rejected: true, Env: true}, "Sign in again",
 			[]string{"Use a different provider", "Configure providers"},
 			[]hubChoice{hubUseProvider, hubConfigure}, "ERGO_API_KEY"},
@@ -301,9 +301,9 @@ func TestBuildLoginHubStates(t *testing.T) {
 	// Exact approved subtexts for Get started.
 	req, _ := buildLoginHub(hubState{})
 	wantDesc := []string{
-		"New accounts get $5 credit automatically.",
-		"Switch to local Ollama, Ollama Cloud, or another you have added.",
-		"Add a BYOK OpenAI-compatible key, or edit the defaults.",
+		"Opens a one-time email link. No password. $5 credit for new accounts.",
+		"Ollama on this machine, Ollama Cloud, or a provider you've added.",
+		"Paste an API key for an OpenAI-compatible endpoint, or edit defaults.",
 	}
 	if fmt.Sprint(req.Descriptions) != fmt.Sprint(wantDesc) {
 		t.Errorf("get started subtexts = %q", req.Descriptions)
@@ -313,7 +313,7 @@ func TestBuildLoginHubStates(t *testing.T) {
 		t.Errorf("try again subtext = %q", req.Descriptions[3])
 	}
 	req, _ = buildLoginHub(hubState{Signed: true, Rejected: true})
-	if req.Question != "Your tjcoder session is no longer valid." {
+	if req.Question != "Your TJ Coder session is no longer valid." {
 		t.Errorf("rejected intro = %q", req.Question)
 	}
 	if req.Descriptions[0] != "Refresh your session. Your existing balance is unchanged." {
@@ -387,10 +387,10 @@ func TestLoginSlashOpensGetStartedWhenSignedOut(t *testing.T) {
 	typeLine(sim, "/login")
 	txt := waitCard(t, a, "GET STARTED")
 	for _, want := range []string{
-		"Sign in to use tjcoder/ergo, or switch to another provider.",
-		"Sign in to TJ Coder", "New accounts get $5 credit automatically.",
-		"Use a different provider", "Switch to local Ollama, Ollama Cloud, or another you have added.",
-		"Configure providers", "Add a BYOK OpenAI-compatible key, or edit the defaults.",
+		"@tjcoder/cli uses the TJ Coder AI gateway for cloud models. New accounts get $5 credit. Or skip sign-in and use a local provider.",
+		"Sign in to TJ Coder", "Opens a one-time email link. No password. $5 credit for new accounts.",
+		"Use a local or other provider", "Ollama on this machine, Ollama Cloud, or a provider you've added.",
+		"Add a provider", "Paste an API key for an OpenAI-compatible endpoint, or edit defaults.",
 	} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("card missing %q:\n%s", want, txt)
@@ -459,8 +459,8 @@ func TestLoginHubSignInOpensEmailFormFlushWithHeading(t *testing.T) {
 	txt := snap(t, a, sim)
 	flat := leftFlat(t, a, sim)
 	for _, want := range []string{
-		"Sign in to use tjcoder/ergo models.",
-		"New accounts get $5 credit automatically.",
+		"Sign in to the TJ Coder AI gateway.",
+		"New accounts get $5 credit; later usage bills to your wallet.",
 		"We'll email a one-time link and a short code to approve this device.",
 		"No password. The key stays on this device.",
 		"Email", "you@example.com", "Send link", "Cancel",
@@ -598,7 +598,7 @@ func TestLoginProviderShortcuts(t *testing.T) {
 
 	// "ergo" is the old name for the account.
 	typeLine(sim, "/login ergo")
-	waitScreen(t, a, sim, "Sign in to use tjcoder/ergo models.")
+	waitScreen(t, a, sim, "Sign in to the TJ Coder AI gateway.")
 }
 
 func TestLoginTJCoderWhenSignedInJustSwitches(t *testing.T) {
@@ -687,7 +687,7 @@ func TestSignedOutStartupIsASoftHint(t *testing.T) {
 	a, _ := startUnsignedErgo(t, g)
 	onLoop(t, a, func() {
 		act := a.activity.GetText(true)
-		if !strings.Contains(act, "Not signed in to tjcoder. Type a message or /login to get started.") {
+		if !strings.Contains(act, "Using the TJ Coder AI gateway (") || !strings.Contains(act, "not signed in") {
 			t.Errorf("missing hint:\n%s", act)
 		}
 		if strings.Contains(act, "Starting ergo sign-in") || strings.Contains(act, "cognition") {
@@ -897,7 +897,7 @@ func TestRejectedKeyOpensSignInAgainInsteadOfRedError(t *testing.T) {
 	typeLine(sim, "hello")
 	txt := waitCard(t, a, "SIGN IN AGAIN")
 	for _, want := range []string{
-		"Your tjcoder session is no longer valid.",
+		"Your TJ Coder session is no longer valid.",
 		"Sign in again", "Refresh your session. Your existing balance is unchanged.",
 		"Use a different provider", "Configure providers", "Try again",
 		"Resend your last message after you sign in or switch.",
@@ -1083,7 +1083,7 @@ func TestLoginViewsFitShortPanes(t *testing.T) {
 	}
 	agents := client.ErgoFallbackModels()
 	ok := plain(loginSuccessViewW(pal, 80, 12, "me@x.co", true, 500, agents, agents[0], "file"))
-	if strings.Contains(ok, "Key stored in") || strings.Contains(ok, "Your agents") || strings.Contains(ok, "\n\n") {
+	if strings.Contains(ok, "Key stored in") || strings.Contains(ok, "Your models") || strings.Contains(ok, "\n\n") {
 		t.Errorf("short success view:\n%s", ok)
 	}
 	for _, want := range []string{"✓  me@x.co", "$5.00 welcome credit added", agents[0]} {

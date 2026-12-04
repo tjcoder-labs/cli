@@ -136,7 +136,7 @@ func main() {
 	model := flag.String("model", "", "override the default model")
 	timeout := flag.Duration("timeout", defaultTimeout(), "HTTP request timeout (e.g. 30s, 10m, 0 to disable)")
 	workspaceRoot := flag.String("workspace-root", mustCWD(), "workspace root")
-	providerName := flag.String("provider", "", "provider: ergo, tjcoder, ollama, ollama-cloud, gemini (ergo-gateway is accepted; default: ergo if signed in or in the TUI; headless falls back to ollama, then ollama-cloud)")
+	providerName := flag.String("provider", "", "provider: tjcoder, ollama, ollama-cloud, gemini (ergo and ergo-gateway are accepted as aliases for tjcoder; default: tjcoder if signed in or in the TUI; headless falls back to ollama, then ollama-cloud)")
 
 	// Headless (non-interactive) flags. Setting any of these — or providing a
 	// positional "ask" subcommand — routes execution through cmdAsk instead of
@@ -144,7 +144,7 @@ func main() {
 	// without a real terminal.
 	prompt := flag.String("p", "", "one-shot prompt (headless; -p \"...\", or use `ask` subcommand, or pipe stdin)")
 	flag.StringVar(prompt, "prompt", "", "one-shot prompt (alias for -p)")
-	askAgent := flag.String("agent", "software-engineer", "agent name to use in headless ask mode")
+	askAgent := flag.String("agent", agent.DefaultName, "agent name to use in headless ask mode")
 	askNoTools := flag.Bool("no-tools", false, "headless ask mode: disable all tools (plain chat)")
 	askAllTools := flag.Bool("all-tools", false, "headless ask mode: enable every tool in the registry (ignores agent default)")
 	askShowReasoning := flag.Bool("show-reasoning", false, "headless ask mode: also print  thinking... response blocks to stderr")

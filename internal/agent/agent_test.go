@@ -62,3 +62,41 @@ func TestSoftwareEngineerPromptPresentationGuidance(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultAgentAndBuiltInOrder(t *testing.T) {
+	names := make([]string, 0)
+	for _, cfg := range All() {
+		names = append(names, cfg.Name)
+	}
+	if len(names) == 0 {
+		t.Fatal("no built-in agents")
+	}
+	if names[0] != DefaultName || DefaultName != "software-engineer" {
+		t.Fatalf("first built-in agent = %q, want %q", names[0], DefaultName)
+	}
+	if names[len(names)-1] != "ergo" {
+		t.Fatalf("last built-in agent = %q, want ergo", names[len(names)-1])
+	}
+	if got := Default().Name; got != DefaultName {
+		t.Fatalf("Default().Name = %q, want %q", got, DefaultName)
+	}
+	if i := Index(All(), "ergo"); i != len(names)-1 {
+		t.Fatalf("Index(ergo) = %d, want %d", i, len(names)-1)
+	}
+	if i := Index(All(), DefaultName); i != 0 {
+		t.Fatalf("Index(%s) = %d, want 0", DefaultName, i)
+	}
+}
+
+func TestResolvePrefersSavedNameThenDefault(t *testing.T) {
+	agents := All()
+	if got := Resolve(agents, "").Name; got != DefaultName {
+		t.Fatalf("empty name: got %q, want %q", got, DefaultName)
+	}
+	if got := Resolve(agents, "ergo").Name; got != "ergo" {
+		t.Fatalf("saved ergo: got %q", got)
+	}
+	if got := Resolve(agents, "no-such-agent").Name; got != DefaultName {
+		t.Fatalf("unknown name: got %q, want default %q", got, DefaultName)
+	}
+}

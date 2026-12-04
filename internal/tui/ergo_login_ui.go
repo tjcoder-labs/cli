@@ -154,7 +154,7 @@ func friendlyLoginError(err error, email string) loginFailure {
 		}
 	case errors.As(err, &netErr), strings.Contains(msg, "could not reach"), strings.Contains(msg, "lost contact"):
 		f := loginFailure{
-			Headline: "Can't reach TJ Coder AI Labs right now.",
+			Headline: "Can't reach the TJ Coder AI gateway right now.",
 			Next:     "Check your internet connection, then try again.",
 		}
 		if v := strings.TrimSpace(os.Getenv("ERGO_BASE_URL")); v != "" {
@@ -213,10 +213,10 @@ func loginSuccessViewW(pal Palette, width, height int, email string, welcomeGran
 	if short {
 		// A short pane keeps the account, the credit, and the agent in use;
 		// the list and the footer are a /model and /login away.
-		fmt.Fprintf(&b, "  [%s]Agent:[-] [%s::b]%s[-:-:-] [%s]· /model to switch[-]\n", pal.HexLavender, pal.HexPurple, tview.Escape(selected), pal.HexDim)
+		fmt.Fprintf(&b, "  [%s]Model:[-] [%s::b]%s[-:-:-] [%s]· /model to switch[-]\n", pal.HexLavender, pal.HexPurple, tview.Escape(selected), pal.HexDim)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "  [%s::b]Your agents[-:-:-]\n", pal.HexLavender)
+	fmt.Fprintf(&b, "  [%s::b]Your models[-:-:-]\n", pal.HexLavender)
 	col := 0
 	for _, name := range agents {
 		if n := len([]rune(name)); n > col {
@@ -282,4 +282,5 @@ func (a *App) afterErgoLogin() {
 	a.models = nil
 	a.loadModelsAsync()
 	a.refreshFooter()
+	a.setInputPlaceholder()
 }

@@ -3,6 +3,34 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.301",
+      "date": "2026-12-04",
+      "title": "Gateway-first onboarding, software engineer default",
+      "summary": "New users start on the software-engineer agent, and sign-in copy now leads with the TJ Coder AI gateway. Ergo (prototype) moves to the end of the agent picker; saved agent choices are kept.",
+      "changes": {
+        "changed": [
+          {
+            "text": "Sign-in screens, the signed-out banner, footer, placeholder and splash now lead with the TJ Coder AI gateway and the $5 credit for new accounts.",
+            "details": "The Get started card reads \"@tjcoder/cli uses the TJ Coder AI gateway for cloud models.\" and offers a local or other provider. Error and balance messages say TJ Coder AI gateway instead of ergo.",
+            "commands": [
+              "/login"
+            ]
+          },
+          {
+            "text": "New users start on the software-engineer agent, and Ergo is listed last in the agent picker as a prototype coordinator.",
+            "details": "An agent you saved or chose before is kept. The first-launch welcome (INTRO.md) lists software-engineer as the default and Ergo last.",
+            "commands": [
+              "/agent"
+            ]
+          },
+          {
+            "text": "coder -h lists tjcoder first and shows ergo and ergo-gateway as aliases.",
+            "details": "Help text only; provider routing is unchanged."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.300",
       "date": "2026-12-04",
       "title": "Kawaii contrast and rose keywords",

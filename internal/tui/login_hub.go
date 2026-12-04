@@ -79,16 +79,16 @@ func buildLoginHub(st hubState) (tools.PromptRequest, []hubChoice) {
 	}
 	// Provider-option subtexts differ once the user is signed in (they
 	// already have an account) versus Get started / Sign in again.
-	useProviderOut := "Switch to local Ollama, Ollama Cloud, or another you have added."
+	useProviderOut := "Ollama on this machine, Ollama Cloud, or a provider you've added."
 	useProviderIn := "Keep this account; switch to Ollama or another provider."
-	configureOut := "Add a BYOK OpenAI-compatible key, or edit the defaults."
+	configureOut := "Paste an API key for an OpenAI-compatible endpoint, or edit defaults."
 	configureIn := "Add or edit providers in /providers."
 	tryAgainDesc := "Resend your last message after you sign in or switch."
 
 	switch {
 	case st.Signed && st.Rejected:
 		req.Title = "Sign in again"
-		req.Question = "Your tjcoder session is no longer valid."
+		req.Question = "Your TJ Coder session is no longer valid."
 		if st.Env {
 			// The environment key cannot be replaced from here.
 			req.Question += "\nThe key in ERGO_API_KEY was rejected. Update or unset it, then restart."
@@ -126,10 +126,10 @@ func buildLoginHub(st hubState) (tools.PromptRequest, []hubChoice) {
 		add(hubWallet, "Open wallet", "Check your balance or top up. Same as /balance.")
 	default:
 		req.Title = "Get started"
-		req.Question = "Sign in to use tjcoder/ergo, or switch to another provider."
-		add(hubSignIn, "Sign in to TJ Coder", "New accounts get $5 credit automatically.")
-		add(hubUseProvider, "Use a different provider", useProviderOut)
-		add(hubConfigure, "Configure providers", configureOut)
+		req.Question = "@tjcoder/cli uses the TJ Coder AI gateway for cloud models. New accounts get $5 credit. Or skip sign-in and use a local provider."
+		add(hubSignIn, "Sign in to TJ Coder", "Opens a one-time email link. No password. $5 credit for new accounts.")
+		add(hubUseProvider, "Use a local or other provider", useProviderOut)
+		add(hubConfigure, "Add a provider", configureOut)
 		if st.CanRetry {
 			add(hubTryAgain, "Try again", tryAgainDesc)
 		}

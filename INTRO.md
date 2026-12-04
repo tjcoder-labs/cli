@@ -2,9 +2,7 @@
 
 **by TJ Coder | AI Labs SLC**
 
-You're now running a keyboard-driven, terminal-native AI coding assistant with real tools, a live cognition pane, and persistent memory across sessions.
-
-To get the most out of the CLI, pick the agent that best matches what you want to do. You can switch agents any time with `/agent`.
+@tjcoder/cli is a terminal coding assistant. Sign in to the TJ Coder AI gateway to use cloud models — new accounts get $5 credit, and usage after that is billed to your wallet. Or skip sign-in and use a local provider.
 
 ---
 
@@ -31,6 +29,9 @@ Long-form research on social platforms: scrapes threads, profiles, and conversat
 ### storyteller
 Creative writing partner. Outlines, drafts, and revises prose without touching your codebase. Good for docs, blog posts, and narrative work.
 
+### ergo
+A prototype coordinator. Delegates work to specialists rather than editing your tree directly.
+
 ---
 
-**Pick one to get started.** You can switch at any time with `/agent <slug>` or `/agent` to reopen the picker.
+Type a message to sign in, or pick an agent when you're ready. Switch any time with /agent.

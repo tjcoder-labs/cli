@@ -127,7 +127,7 @@ func TestSlashTelemetryTypedDoesNotDeadlock(t *testing.T) {
 	typeLine(sim, "/telemetry on")
 	waitForText(t, a, "Telemetry on (takes effect next launch).", transcript)
 	typeLine(sim, "/balance")
-	waitForText(t, a, "Not signed in to ergo", activity)
+	waitForText(t, a, "Not signed in to TJ Coder", activity)
 
 	// The input still works afterwards.
 	for _, r := range "still typing" {

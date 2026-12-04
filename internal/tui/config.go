@@ -35,7 +35,7 @@ type AppConfig struct {
 	// means "use the active agent's DefaultModel".
 	Model string `json:"model,omitempty"`
 	// Agent is the default agent to select on launch. An empty
-	// string means "use the first agent".
+	// string means "use the built-in default" (software-engineer).
 	Agent string `json:"agent,omitempty"`
 	// CompactModel is the model used for /compact (transcript
 	// summarization). When empty, the current model is used. This

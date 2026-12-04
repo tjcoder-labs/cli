@@ -560,6 +560,9 @@ type App struct {
 	firstDrawTranscript []session.TranscriptEntry
 	// introShown gates the one-shot first-launch INTRO.md render.
 	introShown bool
+	// signedOutBannerShown gates the one-shot signed-out gateway banner
+	// in the conversation pane.
+	signedOutBannerShown bool
 	// fullscreen hides the right column so the transcript can use the
 	// full terminal width (useful for copying long output).
 	fullscreen bool
@@ -626,7 +629,11 @@ type App struct {
 
 func New(provider client.Provider, registry *tools.Registry, workspaceRoot, modelOverride, productName, author, appVersion string) *App {
 	agents := agent.AllWithWorkspace(workspaceRoot)
-	current := agents[0]
+	cfg := loadConfigFromDisk(workspaceRoot)
+	// New users (no saved agent) start on software-engineer. A /config
+	// Agent, if set, wins here; loadSession later restores a session's
+	// CurrentAgent so existing users keep their choice.
+	current := agent.Resolve(agents, cfg.Agent)
 	model := current.DefaultModel
 	provKey := client.ProviderKey(provider)
 	_, isErgo := provider.(*client.Ergo)
@@ -661,7 +668,6 @@ func New(provider client.Provider, registry *tools.Registry, workspaceRoot, mode
 	if err != nil {
 		state = session.State{}
 	}
-	cfg := loadConfigFromDisk(workspaceRoot)
 	// Install the active theme (typed purple default, or on-disk purple.json).
 	_, _ = theme.LoadOrInitPurple()
 	app := &App{
@@ -959,9 +965,7 @@ func (a *App) build() {
 	// hint is shown — this keeps GetText() returning "" (so submit guards
 	// don't trip on the placeholder) and lets cursor/backspace behave
 	// normally without a manual SetInputCapture shim.
-	a.input.SetPlaceholder("Type a command or message (use / for commands)")
-	a.input.SetPlaceholderTextColor(a.palette.TextFaint)
-	a.input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(a.palette.TextFaint).Background(a.palette.BgInput))
+	a.setInputPlaceholder()
 	// The input hint line (contextBar) alternates between session meta
 	// and an inline command/reference palette based on the input's
 	// first character. updateInputHint recomputes that state and
@@ -1161,14 +1165,11 @@ func (a *App) build() {
 	a.refreshFooter()
 	a.setActivePanel("activity")
 	a.appendActivity("Developed by TJ Coder / AI Labs")
-	a.appendActivity("Loaded provider " + a.provider.BaseURL())
-	// Signed out: a soft hint only. Opening the sign-in form on launch took
-	// the screen before the user had said anything; /login (or sending a
-	// first message) opens the same options when they are ready.
-	signedOut := false
-	if e, ok := a.provider.(*client.Ergo); ok && !e.Authenticated() {
-		signedOut = true
-		a.appendActivity("Not signed in to tjcoder. Type a message or /login to get started.")
+	signedOut := a.gatewaySignedOut()
+	if signedOut {
+		a.appendActivity("Using the TJ Coder AI gateway (" + a.provider.BaseURL() + ") — not signed in.")
+	} else {
+		a.appendActivity("Loaded provider " + a.provider.BaseURL())
 	}
 	a.refreshErgoBalanceAsync()
 	a.appendActivity("Enabled tools: " + strings.Join(a.enabledToolList(), ", "))
@@ -1548,9 +1549,38 @@ func (a *App) setInputPlaceholder() {
 	if a.input == nil {
 		return
 	}
-	a.input.SetPlaceholder("Type a command or message (use / for commands)")
+	hint := "Type a command or message (use / for commands)"
+	if a.gatewaySignedOut() {
+		hint = "Type a message to sign in, or /login. Use / for commands."
+	}
+	a.input.SetPlaceholder(hint)
 	a.input.SetPlaceholderTextColor(a.palette.TextFaint)
 	a.input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(a.palette.TextFaint).Background(a.palette.BgInput))
+}
+
+// gatewaySignedOut is true when the active provider is the TJ Coder AI
+// gateway and this device has no credentials.
+func (a *App) gatewaySignedOut() bool {
+	if a == nil || a.provider == nil {
+		return false
+	}
+	e, ok := a.provider.(*client.Ergo)
+	return ok && !e.Authenticated()
+}
+
+// showSignedOutBannerIfNeeded writes a one-shot sign-in notice into the
+// conversation when the TUI starts on the gateway without credentials.
+func (a *App) showSignedOutBannerIfNeeded() {
+	if a.signedOutBannerShown || !a.gatewaySignedOut() {
+		return
+	}
+	a.signedOutBannerShown = true
+	msg := ergoLoginPrompt(a.provider)
+	if msg == "" || a.transcript == nil {
+		return
+	}
+	fmt.Fprintf(a.transcript, "\n%s\n", msg)
+	a.transcript.ScrollToEnd()
 }
 
 // (a *App) newPanel builds a borderless content panel: a single-line label row
@@ -1637,7 +1667,7 @@ func (a *App) agentStateLabel() string {
 }
 
 // refreshStatusIndicator renders the lower-left agent + state pill
-// ("agent: ergo · online"), plus the [Ctl+A] hint. It is called from
+// ("software-engineer · … · online"), plus the [Ctl+A] hint. It is called from
 // refreshFooter so the two halves of the bottom row stay in sync.
 func (a *App) refreshStatusIndicator() {
 	if a.statusBar == nil {
@@ -1684,7 +1714,11 @@ func (a *App) refreshStatusIndicator() {
 	// Thinking still shows as a bold suffix when a turn is in flight.
 	account := a.accountStatus()
 	if account == "" {
-		account = stateTag
+		if a.gatewaySignedOut() && state == "online" {
+			account = fmt.Sprintf("[%s]not signed in[-]", a.palette.HexDim)
+		} else {
+			account = stateTag
+		}
 	} else if state == "thinking" || state == "replying" {
 		account = account + " · " + stateTag
 	}
@@ -3555,6 +3589,7 @@ func (a *App) afterDraw(tcell.Screen) {
 		a.introShown = true
 		a.showIntroIfFirstLaunch()
 	}
+	a.showSignedOutBannerIfNeeded()
 	// Re-wrap the canvas when its width changed (terminal resize,
 	// fullscreen toggle). The re-render is queued, never run inside
 	// the draw pass.
@@ -5224,8 +5259,10 @@ func (a *App) renderStartupSplash() string {
 		b.WriteString("[-]")
 		b.WriteString("\n\n")
 	}
-	b.WriteString(fmt.Sprintf("[%s]Made with love in Salt Lake City by TJ Coder AI Labs.  %s[-]",
+	b.WriteString(fmt.Sprintf("[%s]Made with love in Salt Lake City by TJ Coder AI Labs.  %s[-]\n",
 		a.palette.HexFaint, "@tjcoder/cli"))
+	b.WriteString(fmt.Sprintf("[%s]Type a message or /login to sign in to the TJ Coder AI gateway.[-]",
+		a.palette.HexDim))
 	return b.String()
 }
 
@@ -5463,6 +5500,9 @@ func (a *App) afterModelsLoaded() {
 }
 
 func (a *App) loadModelsAsync() {
+	if a.gatewaySignedOut() {
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), modelLoadTimeout)
 		defer cancel()
@@ -5513,6 +5553,7 @@ func (a *App) openAgentModal() {
 			a.refreshContextForModel(a.currentModel)
 		})
 	}
+	list.SetCurrentItem(agent.Index(a.agents, a.currentAgent.Name))
 	list.SetDoneFunc(func() {
 		a.closeModal()
 	})

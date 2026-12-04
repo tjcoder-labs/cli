@@ -53,7 +53,7 @@ func TestFriendlyLoginError(t *testing.T) {
 		{"rate limited", &auth.RateLimitedError{RetryAfter: 90 * time.Second}, "Too many sign-in attempts.", "Wait 1m30s, then try again."},
 		{"rate limited no hint", &auth.RateLimitedError{}, "Too many sign-in attempts.", "Wait a few minutes, then try again."},
 		{"denied", auth.ErrDenied, "That sign-in was declined in the browser.", "Nothing was signed in. Try again if that was a mistake."},
-		{"network", errors.New("could not reach the ergo gateway: dial tcp: refused"), "Can't reach TJ Coder AI Labs right now.", "Check your internet connection, then try again."},
+		{"network", errors.New("could not reach the ergo gateway: dial tcp: refused"), "Can't reach the TJ Coder AI gateway right now.", "Check your internet connection, then try again."},
 		{"other", errors.New("boom"), "Sign-in didn't go through.", "Try again. If it keeps happening, see https://dashboard.tjcoder.com."},
 	}
 	for _, c := range cases {
@@ -92,7 +92,7 @@ func TestLoginSuccessView(t *testing.T) {
 	p := plain(v)
 	for _, want := range []string{
 		"✓  me@x.co", "$5.00 welcome credit added",
-		"● " + sel, "Your agents", "fast and economical",
+		"● " + sel, "Your models", "fast and economical",
 		"Type a message to start  ·  /model  ·  /balance  ·  /logout",
 	} {
 		if !strings.Contains(p, want) {

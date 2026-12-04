@@ -24,12 +24,12 @@ import (
 const ergoAuthTimeout = 12 * time.Second
 
 // ergoLoginPrompt returns a prominent sign-in notice when the active provider
-// is tjcoder/ergo but no credentials are configured, and "" otherwise.
-// tjcoder is the default provider, so we point the user at /login (which
+// is the TJ Coder AI gateway but no credentials are configured, and "" otherwise.
+// The gateway is the default provider, so we point the user at /login (which
 // also offers other providers) instead of silently falling back to ollama.
 func ergoLoginPrompt(p client.Provider) string {
 	if e, ok := p.(*client.Ergo); ok && !e.Authenticated() {
-		return theme.Current().Warn("You're not signed in to TJ Coder.") + " Run [::b]/login[-:-:-] to sign in or pick another provider (or start with --provider ollama to use a local model)."
+		return theme.Current().Warn("You're not signed in to the TJ Coder AI gateway.") + " Type a message or [::b]/login[-:-:-] to sign in or pick another provider. New accounts get $5 credit."
 	}
 	return ""
 }
@@ -74,8 +74,8 @@ func deviceClient() *auth.DeviceClient {
 // note sits with it (rather than between the field and the buttons) so
 // Enter still moves from the field to Send link, and on a short pane
 // the field and buttons stay on screen.
-const signInIntro = "  Sign in to use tjcoder/ergo models.\n" +
-	"  New accounts get $5 credit automatically.\n\n" +
+const signInIntro = "  Sign in to the TJ Coder AI gateway.\n" +
+	"  New accounts get $5 credit; later usage bills to your wallet.\n\n" +
 	"  We'll email a one-time link and a short code to approve this device. No password. The key stays on this device."
 
 // handleLoginCommand opens the email form that starts the device-code
@@ -337,6 +337,8 @@ func (a *App) signOutThen(after func(fullySignedOut bool)) {
 			a.ergoKeyRejected = false
 			a.swapErgoProvider("")
 			a.clearErgoBalance()
+			a.refreshFooter()
+			a.setInputPlaceholder()
 			switch {
 			case store == "env":
 				a.appendActivity("Signed out locally. ERGO_API_KEY is set in your environment — unset it (the key was NOT revoked server-side)")
@@ -358,7 +360,7 @@ func (a *App) signOutThen(after func(fullySignedOut bool)) {
 func (a *App) handleBalanceCommand() {
 	key := auth.ResolveErgoToken()
 	if key == "" {
-		a.appendActivity("Not signed in to ergo — run /login first")
+		a.appendActivity("Not signed in to TJ Coder — run /login first")
 		return
 	}
 	header := tview.NewTextView().SetDynamicColors(true)

@@ -4,6 +4,19 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.301 — 2026-12-04
+
+**Gateway-first onboarding, software engineer default.** New users start on the software-engineer agent, and sign-in copy now leads with the TJ Coder AI gateway. Ergo (prototype) moves to the end of the agent picker; saved agent choices are kept.
+
+### Changed
+
+- Sign-in screens, the signed-out banner, footer, placeholder and splash now lead with the TJ Coder AI gateway and the $5 credit for new accounts. (`/login`)
+  The Get started card reads "@tjcoder/cli uses the TJ Coder AI gateway for cloud models." and offers a local or other provider. Error and balance messages say TJ Coder AI gateway instead of ergo.
+- New users start on the software-engineer agent, and Ergo is listed last in the agent picker as a prototype coordinator. (`/agent`)
+  An agent you saved or chose before is kept. The first-launch welcome (INTRO.md) lists software-engineer as the default and Ergo last.
+- coder -h lists tjcoder first and shows ergo and ergo-gateway as aliases.
+  Help text only; provider routing is unchanged.
+
 ## 0.9.300 — 2026-12-04
 
 **Kawaii contrast and rose keywords.** Kawaii message bubbles are darker so text is readable, and keywords use a warm rose instead of gold. Existing edited themes/kawaii.json files are kept.
