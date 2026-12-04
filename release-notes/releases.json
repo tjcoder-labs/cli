@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.289",
+      "date": "2026-12-04",
+      "title": "/themes opens a theme picker",
+      "summary": "/themes opens a list of themes so you can switch. /themes <name> still switches directly.",
+      "changes": {
+        "changed": [
+          {
+            "text": "/themes opens a theme picker. Select a theme to switch and persist it.",
+            "details": "Built-ins are purple, red, blue, and ergo. /theme and /themes <name> still switch directly. The choice is saved in settings.json.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.288",
       "date": "2026-12-04",
       "title": "Termux install path and theme build fix",
