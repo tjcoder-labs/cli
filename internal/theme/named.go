@@ -120,12 +120,12 @@ func Atom() Theme {
 	}
 }
 
-// Kawaii is a warm dark theme: blush pink, mint, gold, and lavender.
+// Kawaii is a warm dark theme: blush pink, mint, rose, and lavender.
 func Kawaii() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#F9A8D4", // blush pink (links, user bubbles)
-		Bright:      "#FCD34D", // soft gold (keywords)
+		Primary:     "#F9A8D4", // blush pink (links)
+		Bright:      "#F28B9C", // warm rose (keywords)
 		Soft:        "#86EFAC", // mint (strings)
 		Deep:        "#C4B5FD", // lavender (numbers, types)
 		Muted:       "#FDA4AF", // rose (tags)
@@ -135,9 +135,9 @@ func Kawaii() Theme {
 		BgRoot:      "#1A1218",
 		BgReasoning: "#22181F",
 		BgActivity:  "#1F161C",
-		BgInput:     "#2A1E26",
-		BgModal:     "#33232C",
-		BgSelect:    "#3D2A38",
+		BgInput:     "#4A2838",
+		BgModal:     "#5A3344",
+		BgSelect:    "#6B3E52",
 	}
 }
 
@@ -199,14 +199,83 @@ func ensureWritten(name string, t Theme) error {
 	}
 	path := filepath.Join(dir, name+".json")
 	if _, err := os.Stat(path); err == nil {
+		if name == "kawaii" {
+			return upgradeStockKawaiiFile(path, t)
+		}
 		return nil
 	}
+	return writeThemeFile(path, name, t)
+}
+
+// kawaiiV0299 is the kawaii palette shipped in 0.9.299. An on-disk
+// themes/kawaii.json that still matches this exactly is rewritten to
+// Kawaii() so users pick up later contrast and accent fixes. A file
+// the user has edited is left alone.
+func kawaiiV0299() Theme {
+	return Theme{
+		Dark:        true,
+		Primary:     "#F9A8D4",
+		Bright:      "#FCD34D",
+		Soft:        "#86EFAC",
+		Deep:        "#C4B5FD",
+		Muted:       "#FDA4AF",
+		Text:        "#FDF2F8",
+		Dim:         "#D8B4C8",
+		Faint:       "#A78B9D",
+		BgRoot:      "#1A1218",
+		BgReasoning: "#22181F",
+		BgActivity:  "#1F161C",
+		BgInput:     "#2A1E26",
+		BgModal:     "#33232C",
+		BgSelect:    "#3D2A38",
+	}
+}
+
+func themeHexEqual(a, b Theme) bool {
+	if a.Dark != b.Dark {
+		return false
+	}
+	av, bv := a.All(), b.All()
+	if len(av) != len(bv) {
+		return false
+	}
+	for i := range av {
+		if !strings.EqualFold(av[i], bv[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func writeThemeFile(path, name string, t Theme) error {
 	f := fromTheme(name, t)
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+func upgradeStockKawaiiFile(path string, current Theme) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var f ThemeFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil
+	}
+	disk, err := f.toTheme()
+	if err != nil {
+		return nil
+	}
+	if !themeHexEqual(disk, kawaiiV0299()) {
+		return nil
+	}
+	if themeHexEqual(disk, current) {
+		return nil
+	}
+	return writeThemeFile(path, "kawaii", current)
 }
 
 func loadFile(name string) (Theme, error) {

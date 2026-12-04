@@ -1340,9 +1340,19 @@ func (a *App) renderUserMessage(prompt string) string {
 	// bubble's background so the colored region is properly closed
 	// before the newline and adjacent lines don't bleed into each
 	// other. The visible output is identical: the border lines are
-	// still non-breaking spaces fully painted in HexPurple.
-	purple := a.palette.HexPurple
+	// still non-breaking spaces fully painted in the fill colour.
+	//
+	// The default fill is Primary (HexPurple) with white text, matching
+	// the historic purple bubble. If that fill is too light for white
+	// text (WCAG contrast below 3:1), use BgInput and the theme body
+	// text so the message stays readable, as in kawaii.
+	fill := a.palette.HexPurple
 	main := a.palette.HexWhite
+	if theme.Contrast(main, fill) < 3 {
+		fill = a.palette.Theme.BgInput
+		main = a.palette.HexMain
+	}
+	purple := fill
 	root := a.palette.HexRoot
 	var b strings.Builder
 	fmt.Fprintf(&b, "[%[1]s:%[1]s:-]%[3]s[%[2]s:%[2]s:-]\n", purple, root, blank)

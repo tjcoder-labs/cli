@@ -4,6 +4,15 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.300 — 2026-12-04
+
+**Kawaii contrast and rose keywords.** Kawaii message bubbles are darker so text is readable, and keywords use a warm rose instead of gold. Existing edited themes/kawaii.json files are kept.
+
+### Changed
+
+- In the kawaii theme, keywords are a warm rose instead of gold, and message bubbles are darker so text is readable. (`/themes`)
+  Keywords are #F28B9C warm rose. User bubbles use a darker blush-tinted background. An unedited themes/kawaii.json from 0.9.299 is updated; a file you have edited is left alone.
+
 ## 0.9.299 — 2026-12-04
 
 **Kawaii theme.** A new kawaii theme is available: blush pink, mint, gold, and lavender on a warm dark background. Switching themes restyles the existing transcript immediately.

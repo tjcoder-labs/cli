@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.300",
+      "date": "2026-12-04",
+      "title": "Kawaii contrast and rose keywords",
+      "summary": "Kawaii message bubbles are darker so text is readable, and keywords use a warm rose instead of gold. Existing edited themes/kawaii.json files are kept.",
+      "changes": {
+        "changed": [
+          {
+            "text": "In the kawaii theme, keywords are a warm rose instead of gold, and message bubbles are darker so text is readable.",
+            "details": "Keywords are #F28B9C warm rose. User bubbles use a darker blush-tinted background. An unedited themes/kawaii.json from 0.9.299 is updated; a file you have edited is left alone.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.299",
       "date": "2026-12-04",
       "title": "Kawaii theme",

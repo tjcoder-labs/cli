@@ -271,6 +271,35 @@ func HSL(hex string) (h, s, l float64) {
 	return rgbToHSL(r, g, b)
 }
 
+// Contrast returns the WCAG 2 contrast ratio between two "#RRGGBB"
+// colours. Invalid input yields 1 (no contrast).
+func Contrast(a, b string) float64 {
+	ra, ga, ba, err := parseHex(a)
+	if err != nil {
+		return 1
+	}
+	rb, gb, bb, err := parseHex(b)
+	if err != nil {
+		return 1
+	}
+	l1 := relativeLuminance(ra, ga, ba)
+	l2 := relativeLuminance(rb, gb, bb)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+func relativeLuminance(r, g, b float64) float64 {
+	lin := func(c float64) float64 {
+		if c <= 0.04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
 func hslHex(h, s, l float64) string {
 	hue := func(p, q, t float64) float64 {
 		if t < 0 {

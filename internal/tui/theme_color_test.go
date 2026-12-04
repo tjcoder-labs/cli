@@ -99,3 +99,47 @@ func TestThemeSwitchRestylesExistingTranscript(t *testing.T) {
 		t.Fatalf("theme name not persisted: %q", theme.ActiveName())
 	}
 }
+
+// TestKawaiiUserBubbleUsesReadableFill locks the kawaii user bubble to
+// a dark BgInput fill so body text is not painted on the light blush
+// primary.
+func TestKawaiiUserBubbleUsesReadableFill(t *testing.T) {
+	prev := theme.Current()
+	t.Cleanup(func() { theme.SetCurrent(prev) })
+	theme.SetCurrent(theme.Kawaii())
+
+	kaw := theme.Kawaii()
+	app := &App{
+		transcript: tview.NewTextView(),
+		palette:    paletteFromTheme(kaw),
+	}
+	got := app.renderUserMessage("hello kawaii")
+	fill := kaw.BgInput
+	fg := kaw.Text
+	if !strings.Contains(got, "["+fg+":"+fill+":b]") {
+		t.Fatalf("kawaii bubble should be text on BgInput, got:\n%s", got)
+	}
+	if strings.Contains(got, ":"+kaw.Primary+":b]") || strings.Contains(got, ":"+kaw.Primary+":-]") {
+		t.Fatalf("kawaii bubble still uses Primary as fill:\n%s", got)
+	}
+	if !strings.Contains(got, "hello kawaii") {
+		t.Fatalf("message text missing:\n%s", got)
+	}
+}
+
+// TestPurpleUserBubbleKeepsPrimaryFill is the counterpart: a theme
+// whose primary is dark enough still gets the historic accent fill.
+func TestPurpleUserBubbleKeepsPrimaryFill(t *testing.T) {
+	prev := theme.Current()
+	t.Cleanup(func() { theme.SetCurrent(prev) })
+	theme.SetCurrent(theme.Purple())
+
+	app := &App{
+		transcript: tview.NewTextView(),
+		palette:    darkPalette(),
+	}
+	got := app.renderUserMessage("hello purple")
+	if !strings.Contains(got, "["+app.palette.HexWhite+":"+app.palette.HexPurple+":b]") {
+		t.Fatalf("purple bubble should keep white on Primary, got:\n%s", got)
+	}
+}
