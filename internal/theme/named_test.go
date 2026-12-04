@@ -10,12 +10,32 @@ func TestBuiltinsIncludePurple(t *testing.T) {
 	if th != Purple() {
 		t.Fatal("purple builtin != Purple()")
 	}
-	for _, name := range []string{"red", "blue", "ergo"} {
-		if _, ok := ByName(name); !ok {
-			t.Errorf("missing %s", name)
-		}
-	}
 	if _, ok := ByName("nope"); ok {
 		t.Error("unknown name accepted")
+	}
+}
+
+func TestRedBlueErgoExplicit(t *testing.T) {
+	for name, want := range map[string]Theme{
+		"red":  Red(),
+		"blue": Blue(),
+		"ergo": Ergo(),
+	} {
+		got, ok := ByName(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		if got != want {
+			t.Fatalf("%s builtin != constructor", name)
+		}
+		if got.Primary == "" || got.BgRoot == "" {
+			t.Fatalf("%s incomplete", name)
+		}
+	}
+	if Red().Primary == Purple().Primary || Blue().Primary == Purple().Primary {
+		t.Fatal("red/blue primary collides with purple")
+	}
+	if Ergo().BgRoot == Purple().BgRoot && Ergo().Bright == Purple().Bright {
+		t.Fatal("ergo is not distinct from purple")
 	}
 }
