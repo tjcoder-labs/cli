@@ -31,18 +31,31 @@ run-coder: build-coder
 	./$(CODER_BIN)
 
 # `make install` builds `coder` and drops it into ~/.local/bin (no sudo).
-# Use `PREFIX=/usr/local/bin sudo make install` for a system-wide install.
+# Use `INSTALL_DIR=/usr/local/bin sudo make install` for a system-wide install.
+# On Termux, $PREFIX is the root (/data/.../usr); binaries go in $PREFIX/bin.
 install: build-coder
-	@PREFIX="$${PREFIX:-$$HOME/.local/bin}"; \
-	mkdir -p "$$PREFIX" || { echo "cannot create $$PREFIX (try PREFIX=$$HOME/.local/bin or run with sudo)"; exit 1; }; \
-	install -m 0755 $(CODER_BIN) "$$PREFIX/coder" || exit 1; \
-	"$$PREFIX/coder" browser-host register || exit 1; \
-	echo "installed $$PREFIX/coder (v$(VERSION))"
+	@if [ -n "$${INSTALL_DIR}" ]; then \
+		BINDIR="$$INSTALL_DIR"; \
+	elif echo "$${PREFIX:-}" | grep -q 'com.termux'; then \
+		BINDIR="$${PREFIX}/bin"; \
+	else \
+		BINDIR="$${PREFIX:-$$HOME/.local/bin}"; \
+	fi; \
+	mkdir -p "$$BINDIR" || { echo "cannot create $$BINDIR (try INSTALL_DIR=$$HOME/.local/bin or run with sudo)"; exit 1; }; \
+	install -m 0755 $(CODER_BIN) "$$BINDIR/coder" || exit 1; \
+	"$$BINDIR/coder" browser-host register || exit 1; \
+	echo "installed $$BINDIR/coder (v$(VERSION))"
 
 uninstall:
-	@PREFIX="$${PREFIX:-$$HOME/.local/bin}"; \
-	if [ -x "$$PREFIX/coder" ]; then "$$PREFIX/coder" browser-host unregister || exit 1; fi; \
-	rm -f "$$PREFIX/coder" && echo "removed $$PREFIX/coder"
+	@if [ -n "$${INSTALL_DIR}" ]; then \
+		BINDIR="$$INSTALL_DIR"; \
+	elif echo "$${PREFIX:-}" | grep -q 'com.termux'; then \
+		BINDIR="$${PREFIX}/bin"; \
+	else \
+		BINDIR="$${PREFIX:-$$HOME/.local/bin}"; \
+	fi; \
+	if [ -x "$$BINDIR/coder" ]; then "$$BINDIR/coder" browser-host unregister || exit 1; fi; \
+	rm -f "$$BINDIR/coder" && echo "removed $$BINDIR/coder"
 
 fmt:
 	gofmt -w ./cmd ./internal ./release-notes
