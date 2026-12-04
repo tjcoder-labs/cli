@@ -97,18 +97,17 @@ func Ergo() Theme {
 	}
 }
 
-// Atom is a brighter, modern take on Atom One Dark. Same roles
-// (blue / yellow / green / purple / red) with higher saturation
-// and cleaner contrast.
+// Atom is a brighter, modern take on Atom One Dark. Keywords lean
+// orange, strings mint, numbers violet, functions sky.
 func Atom() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#38BDF8", // sky blue
-		Bright:      "#FBBF24", // amber
-		Soft:        "#4ADE80", // green
-		Deep:        "#C084FC", // violet
-		Muted:       "#FB7185", // rose
-		Text:        "#F1F5F9",
+		Primary:     "#7DD3FC", // sky (functions)
+		Bright:      "#FB923C", // orange (keywords)
+		Soft:        "#6EE7B7", // mint (strings)
+		Deep:        "#A78BFA", // violet (numbers, types)
+		Muted:       "#F472B6", // pink (tags)
+		Text:        "#F8FAFC",
 		Dim:         "#94A3B8",
 		Faint:       "#64748B",
 		BgRoot:      "#1E222A",
