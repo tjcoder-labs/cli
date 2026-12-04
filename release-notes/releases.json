@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.295",
+      "date": "2026-12-04",
+      "title": "Atom theme",
+      "summary": "Rainbow is replaced by atom, matched to Atom One Dark.",
+      "changes": {
+        "changed": [
+          {
+            "text": "/themes includes atom instead of rainbow. Colours match Atom One Dark.",
+            "details": "Background #282c34, text #abb2bf, accents blue #61afef, yellow #e5c07b, green #98c379, purple #c678dd, red #e06c75. Delete themes/rainbow.json if present.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.294",
       "date": "2026-12-04",
       "title": "Rainbow theme walks the spectrum",
