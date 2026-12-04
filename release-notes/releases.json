@@ -3,6 +3,19 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.292",
+      "date": "2026-12-04",
+      "title": "Drop Coder says label",
+      "summary": "Transcript turns no longer show a Coder says label. Only thinking and replied states get a label.",
+      "changes": {
+        "changed": [
+          {
+            "text": "The transcript no longer shows Coder says. Labels appear only for Coder is thinking and Coder replied."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.291",
       "date": "2026-12-04",
       "title": "Darker agent label",
