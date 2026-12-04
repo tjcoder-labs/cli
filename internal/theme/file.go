@@ -93,45 +93,12 @@ func ThemesDir() (string, error) {
 // LoadOrInitPurple loads themes/purple.json if present and valid.
 // Otherwise it writes Purple() to that path and returns it.
 // The returned theme is also installed as Current.
+// LoadOrInitPurple installs the active theme (persisted name, default purple).
+// Writes the theme file if missing. Compatibility wrapper for startup.
 func LoadOrInitPurple() (Theme, error) {
-	dir, err := ThemesDir()
-	if err != nil {
-		t := Purple()
-		SetCurrent(t)
-		return t, err
-	}
-	path := filepath.Join(dir, "purple.json")
-	if b, err := os.ReadFile(path); err == nil {
-		var f ThemeFile
-		if json.Unmarshal(b, &f) == nil {
-			if th, err := f.toTheme(); err == nil {
-				SetCurrent(th)
-				return th, nil
-			}
-		}
-	}
-	// Missing or invalid: write the typed default and use it.
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t := Purple()
-		SetCurrent(t)
-		return t, err
-	}
-	f := fromTheme("purple", Purple())
-	b, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		t := Purple()
-		SetCurrent(t)
-		return t, err
-	}
-	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
-		t := Purple()
-		SetCurrent(t)
-		return t, err
-	}
-	t := Purple()
-	SetCurrent(t)
-	return t, nil
+	return LoadActive()
 }
+
 
 // ValidHex reports whether s is a #RRGGBB colour.
 func ValidHex(s string) bool {
