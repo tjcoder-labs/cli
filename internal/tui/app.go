@@ -239,7 +239,7 @@ var slashCommands = []slashCommand{
 	{"memory", "Store a memory"},
 	{"memories", "Toggle the memories panel"},
 	{"config", "Edit user config"},
-	{"theme", "List or switch themes: /theme [name]"},
+	{"themes", "Choose a theme"},
 	{"environment", "Edit the injected environment template"},
 	{"login", "Sign in, switch account, or pick a provider: /login [provider]"},
 	{"logout", "Sign out of the TJ Coder gateway"},
@@ -2494,7 +2494,7 @@ func (a *App) showHelp() {
 		"  /usage                session token usage and cost by model\n" +
 		"\n" +
 		"Session\n" +
-		"  /config               edit config           /theme [name]  list or switch theme\n" +
+		"  /config               edit config           /themes       choose a theme\n" +
 		"  /environment          edit the env template\n" +
 		"  /mcp                  Servers + tunnel      /telemetry    on, off, or status\n" +
 		"  /mcp tunnel           pinned secret link; F7 or /mcp tunnel show/hide, F8 or /mcp tunnel copy\n" +
@@ -5951,33 +5951,39 @@ func (a *App) handleMCPCommand(parts []string) {
 }
 
 
-// handleThemeCommand lists themes or switches the active one.
-// /theme or /themes lists; /theme <name> switches and persists.
+// handleThemeCommand opens the theme picker (/themes) or switches directly
+// (/themes <name> or /theme <name>).
 func (a *App) handleThemeCommand(parts []string) {
 	if len(parts) < 2 {
-		cur := theme.ActiveName()
-		names := theme.List()
-		var b strings.Builder
-		b.WriteString("Themes (active: ")
-		b.WriteString(cur)
-		b.WriteString(")\n")
-		for _, n := range names {
-			mark := "  "
-			if n == cur {
-				mark = "* "
-			}
-			b.WriteString(mark)
-			b.WriteString(n)
-			b.WriteString("\n")
-		}
-		b.WriteString("\n/theme <name> to switch. Files live in ")
-		if d, err := theme.ThemesDir(); err == nil {
-			b.WriteString(d)
-		}
-		a.appendActivity(b.String())
+		a.openThemeModal()
 		return
 	}
-	name := strings.ToLower(parts[1])
+	a.applyTheme(parts[1])
+}
+
+// openThemeModal shows the built-in themes so the user can pick one.
+func (a *App) openThemeModal() {
+	list := tview.NewList().ShowSecondaryText(true)
+	a.styleModalList(list)
+	cur := theme.ActiveName()
+	for _, name := range theme.List() {
+		n := name
+		secondary := ""
+		if n == cur {
+			secondary = "active"
+		}
+		list.AddItem(n, secondary, 0, func() {
+			a.applyTheme(n)
+			a.closeModal()
+		})
+	}
+	list.SetDoneFunc(func() { a.closeModal() })
+	a.showModal("Select Theme", list)
+}
+
+// applyTheme switches to name, persists it, and rebuilds the UI.
+func (a *App) applyTheme(name string) {
+	name = strings.ToLower(strings.TrimSpace(name))
 	th, err := theme.SetActive(name)
 	if err != nil {
 		a.appendActivity(fmt.Sprintf("[%s::b]✗ theme[-::B] %v", a.palette.HexAlert, err))
