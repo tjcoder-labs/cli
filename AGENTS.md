@@ -37,7 +37,8 @@ Source of truth for colours is the typed `theme.Theme` struct and its `Purple()`
 - On first run (or if `themes/purple.json` is missing) the app marshals `Purple()` to `$XDG_CONFIG_HOME/tjcoder/coder-cli/themes/purple.json` (fallback `~/.config/tjcoder/coder-cli/themes/purple.json`).
 - The loader prefers the on-disk file. Invalid or missing markers fall back to `Purple()`.
 - Monochromatic is only a generation motif for new themes. Once a file exists, any marker may be edited. The loader does not re-derive.
-- Additional named themes and a `/theme` command come after the purple baseline is visually confirmed identical to the pre-file look.
+- Built-in themes: `purple` (typed baseline), `red`, `blue` (monochromatic from a primary), `ergo` (explicit multi-marker, inspired by the ergo vscode extension; tune `themes/ergo.json`).
+- `/theme` lists; `/theme <name>` switches and persists the name in `settings.json`. On-disk files override the typed defaults when present.
 
 Theme file shape:
 
