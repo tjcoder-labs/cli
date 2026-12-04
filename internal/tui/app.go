@@ -5991,6 +5991,11 @@ func (a *App) applyTheme(name string) {
 	}
 	a.palette = paletteFromTheme(th)
 	applyTviewStyles(a.palette)
+	// Streams capture the theme at creation. Drop them so the next
+	// markdown chunk rebuilds against the new palette. Existing
+	// transcript tags stay as written (purple history remains purple).
+	a.mdOut = nil
+	a.mdCog = nil
 	a.refreshHeader()
 	a.refreshFooter()
 	a.refreshContextBar()
