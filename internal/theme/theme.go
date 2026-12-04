@@ -1,11 +1,15 @@
 // Package theme is the single source of truth for every colour the CLI
-// draws. All colours are derived from ONE primary hue (the ergo brand
-// purple by default, the same #A77CF8 used on ergo-ai-server's /auth
-// page): accents are lighter/darker shades of that hue, text and
-// backgrounds are low-saturation tints of it. Nothing else in the code
-// base should hard-code a hex value or a named colour; call Current()
-// (or receive a Theme) and use its roles instead, so that a future
-// `/theme <hex>` only has to call SetCurrent(New(hex, dark)).
+// draws. Colour markers live on the typed Theme struct. The default
+// purple theme is theme.Purple(): explicit hex fields that match the
+// previous single-primary HSL derivation from #A77CF8. Nothing else in
+// the code base should hard-code a hex value or a named colour; call
+// Current() (or receive a Theme) and use its roles.
+//
+// On-disk themes live under appdir.Dir()/themes (see file.go). The
+// loader prefers purple.json; missing or invalid files fall back to
+// Purple(). Monochromatic is only a generation motif for new themes
+// (New remains available for that). Once a file exists any marker may
+// be edited; the loader does not re-derive.
 //
 // Status is never encoded by hue. Use the Mark helpers, which pair a
 // shade with a glyph (✓ ✗ ! •) and bold/dim attributes.
@@ -26,18 +30,18 @@ import (
 // DefaultPrimary is the ergo brand purple.
 const DefaultPrimary = "#A77CF8"
 
-// Theme is a derived palette. Every field is a "#RRGGBB" string.
+// Theme is a concrete palette. Every field is a "#RRGGBB" string.
 type Theme struct {
 	Dark bool
 
-	// Accent shades of the primary hue, ordered roughly light → dark.
+	// Accent shades, ordered roughly light → dark.
 	Primary string // the brand colour itself; titles, labels, keys
 	Bright  string // lighter, more saturated; emphasis, headings, errors (with ✗ + bold)
 	Soft    string // pale tint; string literals, quotes, secondary emphasis
 	Deep    string // darker, saturated; types, numbers, tool arrows
 	Muted   string // dark desaturated; inactive beams/accents
 
-	// Near-neutral text tints (very low saturation of the same hue).
+	// Near-neutral text tints.
 	Text  string // body text
 	Dim   string // secondary text, timestamps, gutters
 	Faint string // borders, rules, comments
@@ -51,11 +55,34 @@ type Theme struct {
 	BgSelect    string
 }
 
+// Purple returns the typed default theme. Values are the resolved
+// markers previously produced by New(DefaultPrimary, true). They are
+// the source of truth for the baseline look.
+func Purple() Theme {
+	return Theme{
+		Dark:        true,
+		Primary:     "#A77CF8",
+		Bright:      "#C3A3FF",
+		Soft:        "#D4BEFD",
+		Deep:        "#793BED",
+		Muted:       "#4B317C",
+		Text:        "#E8E1F5",
+		Dim:         "#988BB1",
+		Faint:       "#56496E",
+		BgRoot:      "#000000",
+		BgReasoning: "#0C0714",
+		BgActivity:  "#090512",
+		BgInput:     "#160E24",
+		BgModal:     "#23173A",
+		BgSelect:    "#30204E",
+	}
+}
+
 type tone struct{ s, l float64 }
 
 // Role recipes: saturation/lightness per role. Hue always comes from the
-// primary. The dark recipes reproduce the original hand-tuned palette
-// when the primary is the default brand purple.
+// primary. Kept so New can generate a monochromatic starting point for
+// a future theme. Not used on the default load path.
 var darkRecipe = map[string]tone{
 	"Bright": {1.00, 0.82}, "Soft": {0.95, 0.87}, "Deep": {0.83, 0.58}, "Muted": {0.43, 0.34},
 	"Text": {0.49, 0.92}, "Dim": {0.20, 0.62}, "Faint": {0.20, 0.36},
@@ -70,7 +97,9 @@ var lightRecipe = map[string]tone{
 	"BgModal": {0.33, 0.955}, "BgSelect": {0.60, 0.90},
 }
 
-// New derives a full Theme from one primary colour.
+// New derives a full Theme from one primary colour. Used to generate
+// monochromatic starting points for new themes. The default path uses
+// Purple() instead.
 func New(primary string, dark bool) (Theme, error) {
 	r, g, b, err := parseHex(primary)
 	if err != nil {
@@ -119,20 +148,20 @@ func MustNew(primary string, dark bool) Theme {
 	return t
 }
 
-// Default is the dark theme derived from the brand purple.
-func Default() Theme { return MustNew(DefaultPrimary, true) }
+// Default is the typed purple theme.
+func Default() Theme { return Purple() }
 
 var current atomic.Pointer[Theme]
 
 func init() {
-	t := Default()
+	t := Purple()
 	current.Store(&t)
 }
 
 // Current returns the process-wide active theme.
 func Current() Theme { return *current.Load() }
 
-// SetCurrent swaps the process-wide theme (e.g. from a future /theme).
+// SetCurrent swaps the process-wide theme.
 func SetCurrent(t Theme) { current.Store(&t) }
 
 // Accents lists the accent roles; used by tests and the colour audit.
