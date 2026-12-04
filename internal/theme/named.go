@@ -102,10 +102,10 @@ func Ergo() Theme {
 func Atom() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#7DD3FC", // sky (functions)
-		Bright:      "#FB923C", // orange (keywords)
-		Soft:        "#6EE7B7", // mint (strings)
-		Deep:        "#A78BFA", // violet (numbers, types)
+		Primary:     "#22D3EE", // cyan (functions)
+		Bright:      "#F97316", // orange (keywords)
+		Soft:        "#A3E635", // lime (strings)
+		Deep:        "#818CF8", // indigo (numbers, types)
 		Muted:       "#F472B6", // pink (tags)
 		Text:        "#F8FAFC",
 		Dim:         "#94A3B8",
