@@ -46,6 +46,9 @@ type Settings struct {
 	// the background (npm and release-binary installs only); nil means
 	// "never chosen" (on). CODER_AUTO_UPDATE=0 forces it off.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// Theme is the active theme name (purple, red, blue, ergo, ...).
+	// Empty means purple.
+	Theme string `json:"theme,omitempty"`
 }
 
 var mu sync.Mutex
