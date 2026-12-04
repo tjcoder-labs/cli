@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.287",
+      "date": "2026-12-04",
+      "title": "Themes: typed purple baseline and /theme",
+      "summary": "Colours now come from explicit theme markers. Purple matches the previous look. /theme lists and switches purple, red, blue, and ergo.",
+      "changes": {
+        "added": [
+          {
+            "text": "/theme lists built-in themes and /theme <name> switches among purple, red, blue, and ergo.",
+            "details": "Theme files live under ~/.config/tjcoder/coder-cli/themes. Purple is the typed default and matches the prior palette. Red and blue are monochromatic; ergo is an explicit multi-marker theme. The choice persists in settings.json.",
+            "commands": [
+              "/theme"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.286",
       "date": "2026-11-28",
       "title": "Restore the approved sign-in wording",
@@ -11,8 +28,12 @@
         "changed": [
           {
             "text": "Sign-in copy matches the approved wording: the /login menu, the email form, Contacting TJ Coder AI Labs, the code and success screens, and every failure message.",
-            "details": "Startup now says to type a message or /login to get started. Help lists /login [provider]  sign in or switch provider. A signed-in session shows Balance: checking… until the wallet is known. Switch account signs this device out first. Failures are titled Sign-in didn't complete and offer Try again and Back.",
-            "commands": ["/login", "/logout", "/providers"]
+            "details": "Startup now says to type a message or /login to get started. Help lists /login [provider]  sign in or switch provider. A signed-in session shows Balance: checking\u2026 until the wallet is known. Switch account signs this device out first. Failures are titled Sign-in didn't complete and offer Try again and Back.",
+            "commands": [
+              "/login",
+              "/logout",
+              "/providers"
+            ]
           }
         ]
       }
@@ -27,16 +48,25 @@
           {
             "text": "/login opens one sign-in menu that adapts to your account: Get started when signed out, an account menu when signed in, and Sign in again when the gateway has rejected your key.",
             "details": "Signed in, it offers Switch account (signs this device out first, then asks for the new email), Sign out (returns to Get started), and Open wallet. Every state also offers Use a different provider (Ollama, Ollama Cloud, or any provider you added) and Configure providers. If you sent a message while signed out, Try again resends it.",
-            "commands": ["/login", "/logout", "/providers"]
+            "commands": [
+              "/login",
+              "/logout",
+              "/providers"
+            ]
           },
           {
             "text": "/login <provider> goes straight to a provider and the names autocomplete: tjcoder signs in with your email, ollama switches to local Ollama, and ollama-cloud asks for its API key first.",
             "details": "An unknown name lists the providers you have. /providers use now also saves the choice for the next launch, like Activate in the provider manager.",
-            "commands": ["/login", "/providers"]
+            "commands": [
+              "/login",
+              "/providers"
+            ]
           },
           {
             "text": "After you sign in with a message waiting, the success screen offers Send my message. Nothing is sent until you choose it.",
-            "commands": ["/login"]
+            "commands": [
+              "/login"
+            ]
           }
         ],
         "changed": [
@@ -50,7 +80,9 @@
           },
           {
             "text": "Coder no longer opens the sign-in form when it starts signed out. It adds a hint to the activity panel and skips the startup cognition recap until you sign in.",
-            "commands": ["/login"]
+            "commands": [
+              "/login"
+            ]
           }
         ],
         "fixed": [
@@ -70,7 +102,9 @@
           {
             "text": "/mcp tunnel show, hide, and copy reveal, mask, and copy the tunnel link the same way F7 and F8 do, so the link is reachable without function keys.",
             "details": "The banner, /mcp help, tips, and autocomplete mention the new subcommands alongside F7 and F8. The URL is never written to activity or history. Copy still requires the token to be revealed first.",
-            "commands": ["/mcp"]
+            "commands": [
+              "/mcp"
+            ]
           }
         ],
         "fixed": [
@@ -124,18 +158,22 @@
           {
             "text": "delegate now starts a specialist in the background and returns a delegation ID instead of blocking the coordinator loop.",
             "details": "Independent specialists can run in parallel. The specialist's finished report is auto-delivered to the conversation, and its isolated transcript is saved under .ergo-cli-go/delegations/.",
-            "commands": ["/delegate"]
+            "commands": [
+              "/delegate"
+            ]
           },
           {
             "text": "new collect tool retrieves a delegation's result and merges the specialist's shared tasks and memories into the session exactly once.",
             "details": "collect returns 'running' until the specialist finishes, then merges shared state and returns the full report.",
-            "commands": ["/collect"]
+            "commands": [
+              "/collect"
+            ]
           }
         ],
         "fixed": [
           {
             "text": "/config no longer freezes while enumerating installed voices; the list loads in the background and fills in when ready.",
-            "details": "Opening the config modal now warms the voice cache on a background goroutine and shows a 'loading voices…' placeholder until enumeration completes, instead of blocking the UI on the system voice listing."
+            "details": "Opening the config modal now warms the voice cache on a background goroutine and shows a 'loading voices\u2026' placeholder until enumeration completes, instead of blocking the UI on the system voice listing."
           },
           {
             "text": "Background specialists no longer pop the interactive tool-budget card into the live TUI.",
