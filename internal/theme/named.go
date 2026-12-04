@@ -25,7 +25,7 @@ func Builtins() []Named {
 		{"red", Red()},
 		{"blue", Blue()},
 		{"ergo", Ergo()},
-		{"rainbow", Rainbow()},
+		{"atom", Atom()},
 	}
 }
 
@@ -97,26 +97,25 @@ func Ergo() Theme {
 	}
 }
 
-// Rainbow walks the spectrum across roles so the UI reads as rainbow,
-// not a single hue. Accents are red, orange, yellow, green, blue,
-// indigo, violet. Backgrounds carry a faint spectral tint.
-func Rainbow() Theme {
+// Atom matches Atom One Dark (atom/one-dark-syntax).
+// Background #282c34, foreground #abb2bf, syntax accents from the theme.
+func Atom() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#FF4D6D", // red
-		Bright:      "#FFB020", // orange / gold
-		Soft:        "#FFE14D", // yellow
-		Deep:        "#3DDC97", // green
-		Muted:       "#4CC9F0", // cyan-blue
-		Text:        "#F8F7FF",
-		Dim:         "#C4B5FD", // violet
-		Faint:       "#818CF8", // indigo
-		BgRoot:      "#0A0A12",
-		BgReasoning: "#140E18", // faint red-violet
-		BgActivity:  "#0E1410", // faint green
-		BgInput:     "#121018", // faint violet
-		BgModal:     "#16120A", // faint amber
-		BgSelect:    "#0E1218", // faint blue
+		Primary:     "#61AFEF", // blue (functions)
+		Bright:      "#E5C07B", // yellow (types)
+		Soft:        "#98C379", // green (strings)
+		Deep:        "#C678DD", // purple (keywords)
+		Muted:       "#E06C75", // red (tags / variables)
+		Text:        "#ABB2BF",
+		Dim:         "#5C6370", // comments
+		Faint:       "#4B5263", // gutter
+		BgRoot:      "#282C34",
+		BgReasoning: "#21252B",
+		BgActivity:  "#21252B",
+		BgInput:     "#2C313C",
+		BgModal:     "#2C313A",
+		BgSelect:    "#3E4451",
 	}
 }
 
