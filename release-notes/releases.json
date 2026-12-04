@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.298",
+      "date": "2026-12-04",
+      "title": "Atom keywords are orange",
+      "summary": "Atom keyword colour is a clearer orange, and highlight roles are reshuffled.",
+      "changes": {
+        "changed": [
+          {
+            "text": "In the atom theme, keywords are orange and the highlight colours are rearranged.",
+            "details": "Keywords #F97316 orange, strings lime, functions cyan, numbers indigo. Delete themes/atom.json to pick up the new markers.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.297",
       "date": "2026-12-04",
       "title": "Atom highlight accents",
