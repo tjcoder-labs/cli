@@ -20,7 +20,7 @@ func TestRedBlueErgoExplicit(t *testing.T) {
 		"red":     Red(),
 		"blue":    Blue(),
 		"ergo":    Ergo(),
-		"rainbow": Rainbow(),
+		"atom": Atom(),
 	} {
 		got, ok := ByName(name)
 		if !ok {
