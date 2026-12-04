@@ -347,7 +347,7 @@ Every theme is a JSON file with explicit colour markers. The markers are the onl
 }
 ```
 
-Monochromatic is only a generation motif for new themes. Once written, any marker may be changed. Built-ins: purple (baseline), red, blue, ergo. `/theme` lists them; `/theme <name>` switches and persists. Purple remains the default and matches the pre-file look.
+Monochromatic is only a generation motif for new themes. Once written, any marker may be changed. Built-ins: purple (baseline), red, blue, ergo, atom, kawaii. `/theme` lists them; `/theme <name>` switches and persists. Purple remains the default and matches the pre-file look.
 
 ## How It Works
 

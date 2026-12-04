@@ -6,6 +6,7 @@ import (
 
 	"github.com/rivo/tview"
 
+	"github.com/tjcoder-labs/cli/internal/client"
 	"github.com/tjcoder-labs/cli/internal/render"
 	"github.com/tjcoder-labs/cli/internal/theme"
 )
@@ -43,5 +44,58 @@ func TestPurpleMarkdownUsesThemeRoles(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToUpper(out), strings.ToUpper(th.Soft)) {
 		t.Fatalf("code span missing Soft %s:\n%s", th.Soft, out)
+	}
+}
+
+// TestThemeSwitchRestylesExistingTranscript is the regression test for
+// stale bubble and label colours after /themes: switching the theme
+// must redraw already-rendered turns from stored entry data using the
+// new palette, without a new message or a restart.
+func TestThemeSwitchRestylesExistingTranscript(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	prev := theme.Current()
+	t.Cleanup(func() { theme.SetCurrent(prev) })
+
+	theme.SetCurrent(theme.Purple())
+	app := &App{
+		transcript:     tview.NewTextView(),
+		reasoning:      tview.NewTextView(),
+		activity:       tview.NewTextView(),
+		header:         tview.NewTextView(),
+		footer:         tview.NewTextView(),
+		palette:        darkPalette(),
+		assistantState: "replied",
+		history: []client.Message{
+			{Role: "user", Content: "hello kawaii"},
+			{Role: "assistant", Content: "hi there, a `code` span"},
+		},
+	}
+	app.renderTranscriptFromEntries(app.transcriptEntries())
+	before := app.transcript.GetText(false)
+	purple := theme.Purple().Primary
+	if !strings.Contains(strings.ToUpper(before), strings.ToUpper(purple)) {
+		t.Fatalf("precondition: purple primary %s missing:\n%s", purple, before)
+	}
+	if !strings.Contains(before, "hello kawaii") {
+		t.Fatalf("precondition: user text missing:\n%s", before)
+	}
+
+	app.applyTheme("kawaii")
+	after := app.transcript.GetText(false)
+	kaw := theme.Kawaii()
+	if strings.Contains(strings.ToUpper(after), strings.ToUpper(purple)) {
+		t.Fatalf("stale purple primary still in transcript:\n%s", after)
+	}
+	if !strings.Contains(strings.ToUpper(after), strings.ToUpper(kaw.Primary)) {
+		t.Fatalf("kawaii primary %s missing after switch:\n%s", kaw.Primary, after)
+	}
+	if !strings.Contains(after, "hello kawaii") || !strings.Contains(after, "hi there") {
+		t.Fatalf("message text lost after theme switch:\n%s", after)
+	}
+	if !strings.Contains(strings.ToUpper(after), strings.ToUpper(kaw.Soft)) {
+		t.Fatalf("kawaii soft (code span) %s missing after switch:\n%s", kaw.Soft, after)
+	}
+	if theme.ActiveName() != "kawaii" {
+		t.Fatalf("theme name not persisted: %q", theme.ActiveName())
 	}
 }

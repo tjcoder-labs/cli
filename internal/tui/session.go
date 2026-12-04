@@ -149,6 +149,69 @@ func (a *App) renderTranscriptFromEntries(entries []session.TranscriptEntry) {
 	a.transcript.ScrollToEnd()
 }
 
+// transcriptEntries returns persisted conversation turns (user and
+// assistant only) from in-memory history. These are the source of
+// truth for redrawing the transcript after a theme change.
+func (a *App) transcriptEntries() []session.TranscriptEntry {
+	entries := []session.TranscriptEntry{}
+	for _, msg := range a.history {
+		role := strings.ToLower(msg.Role)
+		if role != "user" && role != "assistant" {
+			continue
+		}
+		entries = append(entries, session.TranscriptEntry{
+			Role:    msg.Role,
+			Content: msg.Content,
+		})
+	}
+	return entries
+}
+
+// restyleTranscript redraws the conversation using the current palette
+// so a theme switch is visible immediately, without a new message or
+// a restart. Settled turns are re-rendered from stored entry data.
+// Mid-turn, the in-flight stream is not yet in history, so existing
+// markup is retinted in place.
+func (a *App) restyleTranscript(prev Palette) {
+	if a.transcript == nil {
+		return
+	}
+	if a.startupSplashVisible {
+		a.setTranscriptSplash()
+		return
+	}
+	if !a.busy {
+		if entries := a.transcriptEntries(); len(entries) > 0 {
+			a.renderTranscriptFromEntries(entries)
+			return
+		}
+	}
+	if text := a.transcript.GetText(false); text != "" {
+		a.transcript.SetText(restylePaletteMarkup(text, prev, a.palette))
+		a.transcript.ScrollToEnd()
+	}
+}
+
+// restyleTaggedPanes retints cognition and activity markup that is not
+// rebuilt from structured entries.
+func (a *App) restyleTaggedPanes(prev Palette) {
+	if a.reasoning != nil {
+		if text := a.reasoning.GetText(false); text != "" {
+			a.reasoning.SetText(restylePaletteMarkup(text, prev, a.palette))
+		}
+	}
+	if a.activity != nil && (a.activePanel == "activity" || a.activePanel == "") {
+		if text := a.activity.GetText(false); text != "" {
+			a.activity.SetText(restylePaletteMarkup(text, prev, a.palette))
+		}
+	}
+	if a.activityLog.Len() > 0 {
+		restyled := restylePaletteMarkup(a.activityLog.String(), prev, a.palette)
+		a.activityLog.Reset()
+		a.activityLog.WriteString(restyled)
+	}
+}
+
 // recordBackgroundJobNotice persists asynchronous job updates in the
 // canonical conversation. The runner drains the same notices before its
 // next model request. No provider call or in-flight cancellation occurs.
@@ -176,17 +239,7 @@ func (a *App) saveSession() error {
 	// Build the transcript from real conversation turns only. Tool and
 	// system messages live in History (and are replayed to the model)
 	// but must not be rendered as assistant replies on reload.
-	entries := []session.TranscriptEntry{}
-	for _, msg := range a.history {
-		role := strings.ToLower(msg.Role)
-		if role != "user" && role != "assistant" {
-			continue
-		}
-		entries = append(entries, session.TranscriptEntry{
-			Role:    msg.Role,
-			Content: msg.Content,
-		})
-	}
+	entries := a.transcriptEntries()
 
 	newState := session.State{
 		SessionID:         a.ensureSessionID(),

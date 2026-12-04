@@ -18,7 +18,7 @@ type Named struct {
 
 // Builtins returns the shipped themes. Every theme has explicit markers.
 // Purple is the baseline. Red and blue are monochromatic (one primary,
-// supporting shades of that hue). Ergo is multi-marker.
+// supporting shades of that hue). Ergo, atom, and kawaii are multi-marker.
 func Builtins() []Named {
 	return []Named{
 		{"purple", Purple()},
@@ -26,6 +26,7 @@ func Builtins() []Named {
 		{"blue", Blue()},
 		{"ergo", Ergo()},
 		{"atom", Atom()},
+		{"kawaii", Kawaii()},
 	}
 }
 
@@ -116,6 +117,27 @@ func Atom() Theme {
 		BgInput:     "#252A34",
 		BgModal:     "#2A303C",
 		BgSelect:    "#334155",
+	}
+}
+
+// Kawaii is a warm dark theme: blush pink, mint, gold, and lavender.
+func Kawaii() Theme {
+	return Theme{
+		Dark:        true,
+		Primary:     "#F9A8D4", // blush pink (links, user bubbles)
+		Bright:      "#FCD34D", // soft gold (keywords)
+		Soft:        "#86EFAC", // mint (strings)
+		Deep:        "#C4B5FD", // lavender (numbers, types)
+		Muted:       "#FDA4AF", // rose (tags)
+		Text:        "#FDF2F8", // warm off-white
+		Dim:         "#D8B4C8",
+		Faint:       "#A78B9D",
+		BgRoot:      "#1A1218",
+		BgReasoning: "#22181F",
+		BgActivity:  "#1F161C",
+		BgInput:     "#2A1E26",
+		BgModal:     "#33232C",
+		BgSelect:    "#3D2A38",
 	}
 }
 

@@ -4,6 +4,133 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.299 — 2026-12-04
+
+**Kawaii theme.** A new kawaii theme is available: blush pink, mint, gold, and lavender on a warm dark background. Switching themes restyles the existing transcript immediately.
+
+### Added
+
+- /themes includes kawaii, a blush-pink palette with mint, gold, and lavender accents. (`/themes`)
+  Primary #F9A8D4 blush pink, keywords gold, strings mint, numbers lavender, tags rose, on a warm dark background. Switching to kawaii persists in settings.json.
+
+### Fixed
+
+- Switching themes restyles the existing transcript immediately. (`/themes`)
+  Bubbles, labels, and markdown already on screen are redrawn from stored turn data with the new palette. You do not need to send a message or restart.
+
+## 0.9.298 — 2026-12-04
+
+**Atom keywords are orange.** Atom keyword colour is a clearer orange, and highlight roles are reshuffled.
+
+### Changed
+
+- In the atom theme, keywords are orange and the highlight colours are rearranged. (`/themes`)
+  Keywords #F97316 orange, strings lime, functions cyan, numbers indigo. Delete themes/atom.json to pick up the new markers.
+
+## 0.9.297 — 2026-12-04
+
+**Atom highlight accents.** The atom theme keyword colour is orange, and the highlight accents are shifted.
+
+### Changed
+
+- The atom theme uses orange for keywords and a shifted highlight palette. (`/themes`)
+  Keywords are orange #FB923C. Functions sky, strings mint, numbers violet, tags pink. Delete themes/atom.json to pick up the new markers.
+
+## 0.9.296 — 2026-12-04
+
+**Brighter atom theme.** The atom theme uses a brighter, more modern take on Atom One Dark.
+
+### Changed
+
+- The atom theme accents are brighter and more saturated. (`/themes`)
+  Sky blue, amber, green, violet and rose on a cleaner charcoal. Delete themes/atom.json to pick up the new markers.
+
+## 0.9.295 — 2026-12-04
+
+**Atom theme.** Rainbow is replaced by atom, matched to Atom One Dark.
+
+### Changed
+
+- /themes includes atom instead of rainbow. Colours match Atom One Dark. (`/themes`)
+  Background #282c34, text #abb2bf, accents blue #61afef, yellow #e5c07b, green #98c379, purple #c678dd, red #e06c75. Delete themes/rainbow.json if present.
+
+## 0.9.294 — 2026-12-04
+
+**Rainbow theme walks the spectrum.** The rainbow theme now uses red, orange, yellow, green, blue, indigo and violet across roles.
+
+### Changed
+
+- The rainbow theme uses spectral colours instead of a single cool palette. (`/themes`)
+  Roles are red, orange, yellow, green, cyan-blue, indigo and violet. Backgrounds carry a faint spectral tint. Delete themes/rainbow.json to pick up the new markers.
+
+## 0.9.293 — 2026-12-04
+
+**Rainbow theme.** A modern multi-marker rainbow theme is available in /themes.
+
+### Added
+
+- /themes includes rainbow, a modern multi-colour palette. (`/themes`)
+  Magenta, cyan, violet and indigo accents on deep charcoal backgrounds. Markers are explicit and editable in themes/rainbow.json.
+
+## 0.9.292 — 2026-12-04
+
+**Drop Coder says label.** Transcript turns no longer show a Coder says label. Only thinking and replied states get a label.
+
+### Changed
+
+- The transcript no longer shows Coder says. Labels appear only for Coder is thinking and Coder replied.
+
+## 0.9.291 — 2026-12-04
+
+**Darker agent label.** The agent name in the status bar uses the darker Deep accent instead of Bright.
+
+### Changed
+
+- The agent label in the status bar is a darker hue.
+  Agent name now uses the theme Deep role (HexViolet) instead of Bright.
+
+## 0.9.290 — 2026-12-04
+
+**Explicit red, blue, and ergo themes.** Red, blue, and ergo are fully defined theme files with explicit colour markers. Switching themes rebuilds markdown streams so new text uses the new colours; existing purple history is left as written.
+
+### Added
+
+- Red, blue, and ergo themes are available in /themes. (`/themes`)
+  Red (#E5484D) and blue (#2F80ED) are monochromatic. Ergo is a multi-marker theme with the brand purple accent and distinct backgrounds. All markers are explicit and editable under ~/.config/tjcoder/coder-cli/themes.
+
+### Fixed
+
+- Switching themes updates markdown colorization for new text. Purple remains the baseline and matches the prior palette. (`/themes`)
+  Transcript bubbles, labels, and markdown already read theme roles. Streams now rebuild on /themes so subsequent headings, code, and emphasis use the active theme. Prior transcript tags are not rewritten, so purple history stays purple.
+
+## 0.9.289 — 2026-12-04
+
+**/themes opens a theme picker.** /themes opens a list of themes so you can switch. /themes &lt;name&gt; still switches directly.
+
+### Changed
+
+- /themes opens a theme picker. Select a theme to switch and persist it. (`/themes`)
+  Built-ins are purple, red, blue, and ergo. /theme and /themes &lt;name&gt; still switch directly. The choice is saved in settings.json.
+
+## 0.9.288 — 2026-12-04
+
+**Termux install path and theme build fix.** make install on Termux now places the binary in \$PREFIX/bin. Unused imports in the theme loader are removed.
+
+### Fixed
+
+- make install on Termux installs to \$PREFIX/bin so coder is on PATH.
+  Termux sets PREFIX to the root (/data/.../usr). The Makefile treated PREFIX as the bin directory and wrote .../usr/coder. It now detects Termux and installs to \$PREFIX/bin. Override with INSTALL_DIR.
+- Theme loader builds: unused imports removed from internal/theme/file.go.
+
+## 0.9.287 — 2026-12-04
+
+**Themes: typed purple baseline and /theme.** Colours now come from explicit theme markers. Purple matches the previous look. /theme lists and switches purple, red, blue, and ergo.
+
+### Added
+
+- /theme lists built-in themes and /theme &lt;name&gt; switches among purple, red, blue, and ergo. (`/theme`)
+  Theme files live under ~/.config/tjcoder/coder-cli/themes. Purple is the typed default and matches the prior palette. Red and blue are monochromatic; ergo is an explicit multi-marker theme. The choice persists in settings.json.
+
 ## 0.9.286 — 2026-11-28
 
 **Restore the approved sign-in wording.** The sign-in menu, email form, code and success screens, and failure messages now use the approved wording. Layout for short and narrow terminals, environment-key handling, and heading alignment are unchanged.

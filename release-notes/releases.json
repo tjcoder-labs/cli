@@ -3,6 +3,32 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.299",
+      "date": "2026-12-04",
+      "title": "Kawaii theme",
+      "summary": "A new kawaii theme is available: blush pink, mint, gold, and lavender on a warm dark background. Switching themes restyles the existing transcript immediately.",
+      "changes": {
+        "added": [
+          {
+            "text": "/themes includes kawaii, a blush-pink palette with mint, gold, and lavender accents.",
+            "details": "Primary #F9A8D4 blush pink, keywords gold, strings mint, numbers lavender, tags rose, on a warm dark background. Switching to kawaii persists in settings.json.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ],
+        "fixed": [
+          {
+            "text": "Switching themes restyles the existing transcript immediately.",
+            "details": "Bubbles, labels, and markdown already on screen are redrawn from stored turn data with the new palette. You do not need to send a message or restart.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.298",
       "date": "2026-12-04",
       "title": "Atom keywords are orange",
@@ -135,7 +161,7 @@
       "version": "0.9.290",
       "date": "2026-12-04",
       "title": "Explicit red, blue, and ergo themes",
-      "summary": "Red, blue, and ergo are fully defined theme files with explicit colour markers. Red and blue are monochromatic; ergo is multi-marker.",
+      "summary": "Red, blue, and ergo are fully defined theme files with explicit colour markers. Switching themes rebuilds markdown streams so new text uses the new colours; existing purple history is left as written.",
       "changes": {
         "added": [
           {
@@ -145,15 +171,7 @@
               "/themes"
             ]
           }
-        ]
-      }
-    },
-    {
-      "version": "0.9.290",
-      "date": "2026-12-04",
-      "title": "Theme switch updates markdown; purple stays the baseline",
-      "summary": "Switching themes rebuilds the markdown streams so new transcript and cognition text use the new colours. Existing purple history is left as written.",
-      "changes": {
+        ],
         "fixed": [
           {
             "text": "Switching themes updates markdown colorization for new text. Purple remains the baseline and matches the prior palette.",

@@ -119,6 +119,50 @@ func paletteFromTheme(t theme.Theme) Palette {
 }
 
 // darkPalette returns the palette for the active theme (typed purple by default).
+// restylePaletteMarkup rewrites colour tags in markup from one palette
+// onto another, in a single pass so overlapping role hexes cannot
+// clobber each other.
+func restylePaletteMarkup(text string, from, to Palette) string {
+	if text == "" {
+		return text
+	}
+	src := []string{
+		from.HexPurple, from.HexLavender, from.HexViolet, from.HexSoft, from.HexMuted,
+		from.HexMain, from.HexDim, from.HexFaint, from.HexRoot, from.HexAlert, from.HexWhite,
+	}
+	dst := []string{
+		to.HexPurple, to.HexLavender, to.HexViolet, to.HexSoft, to.HexMuted,
+		to.HexMain, to.HexDim, to.HexFaint, to.HexRoot, to.HexAlert, to.HexWhite,
+	}
+	type pair struct{ old, neu string }
+	var pairs []pair
+	seen := map[string]string{}
+	for i, old := range src {
+		key := strings.ToUpper(old)
+		if key == "" || strings.EqualFold(old, dst[i]) {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = dst[i]
+		pairs = append(pairs, pair{key, dst[i]})
+	}
+	for i, p := range pairs {
+		token := fmt.Sprintf("\x00PAL%x\x00", i)
+		text = strings.ReplaceAll(text, p.old, token)
+		lower := strings.ToLower(p.old)
+		if lower != p.old {
+			text = strings.ReplaceAll(text, lower, token)
+		}
+	}
+	for i, p := range pairs {
+		token := fmt.Sprintf("\x00PAL%x\x00", i)
+		text = strings.ReplaceAll(text, token, p.neu)
+	}
+	return text
+}
+
 func darkPalette() Palette { return paletteFromTheme(theme.Current()) }
 
 // lightPalette returns the light variant of the current primary.
@@ -5956,7 +6000,6 @@ func (a *App) handleMCPCommand(parts []string) {
 	}
 }
 
-
 // handleThemeCommand opens the theme picker (/themes) or switches directly
 // (/themes <name> or /theme <name>).
 func (a *App) handleThemeCommand(parts []string) {
@@ -5995,13 +6038,17 @@ func (a *App) applyTheme(name string) {
 		a.appendActivity(fmt.Sprintf("[%s::b]✗ theme[-::B] %v", a.palette.HexAlert, err))
 		return
 	}
+	prev := a.palette
 	a.palette = paletteFromTheme(th)
 	applyTviewStyles(a.palette)
 	// Streams capture the theme at creation. Drop them so the next
-	// markdown chunk rebuilds against the new palette. Existing
-	// transcript tags stay as written (purple history remains purple).
+	// markdown chunk rebuilds against the new palette. Settled
+	// transcript turns are redrawn from stored entry data; in-flight
+	// markup is retinted in place so the switch is visible immediately.
 	a.mdOut = nil
 	a.mdCog = nil
+	a.restyleTranscript(prev)
+	a.restyleTaggedPanes(prev)
 	a.refreshHeader()
 	a.refreshFooter()
 	a.refreshContextBar()
