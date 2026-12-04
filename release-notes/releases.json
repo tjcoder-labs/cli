@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.290",
+      "date": "2026-12-04",
+      "title": "Theme switch updates markdown; purple stays the baseline",
+      "summary": "Switching themes rebuilds the markdown streams so new transcript and cognition text use the new colours. Existing purple history is left as written.",
+      "changes": {
+        "fixed": [
+          {
+            "text": "Switching themes updates markdown colorization for new text. Purple remains the baseline and matches the prior palette.",
+            "details": "Transcript bubbles, labels, and markdown already read theme roles. Streams now rebuild on /themes so subsequent headings, code, and emphasis use the active theme. Prior transcript tags are not rewritten, so purple history stays purple.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.289",
       "date": "2026-12-04",
       "title": "/themes opens a theme picker",
