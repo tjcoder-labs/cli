@@ -4381,11 +4381,15 @@ func (a *App) assistantLabel() string {
 	if a.assistantState == "replied" {
 		return "Coder replied:"
 	}
-	return "Coder says:"
+	return ""
 }
 
 func (a *App) appendAssistantTurnLabel() {
 	if a.transcript == nil {
+		return
+	}
+	label := a.assistantLabel()
+	if label == "" {
 		return
 	}
 	// Place timestamp above the label for clarity
@@ -4395,7 +4399,7 @@ func (a *App) appendAssistantTurnLabel() {
 	// Explicit bg=root (not the `[purple::b]` shorthand) so the label
 	// never inherits the user bubble's purple background; this matches
 	// the label updateAssistantTurnLabel writes.
-	fmt.Fprintf(a.transcript, "[%s:%s:b]%s[-:-:-]\n", a.palette.HexPurple, a.palette.HexRoot, a.assistantLabel())
+	fmt.Fprintf(a.transcript, "[%s:%s:b]%s[-:-:-]\n", a.palette.HexPurple, a.palette.HexRoot, label)
 	a.transcript.ScrollToEnd()
 }
 
@@ -4448,7 +4452,9 @@ func (a *App) updateAssistantTurnLabel() {
 	if a.assistantState == "replied" && a.assistantStamp != "" {
 		replacement = append(replacement, fmt.Sprintf("[%s]%s[-]", a.palette.HexDim, a.assistantStamp))
 	}
-	replacement = append(replacement, fmt.Sprintf("[%s:%s:b]%s[-:-:-]", a.palette.HexPurple, a.palette.HexRoot, a.assistantLabel()))
+	if label := a.assistantLabel(); label != "" {
+		replacement = append(replacement, fmt.Sprintf("[%s:%s:b]%s[-:-:-]", a.palette.HexPurple, a.palette.HexRoot, label))
+	}
 	newLines := append([]string{}, lines[:start]...)
 	newLines = append(newLines, replacement...)
 	if idx+1 < len(lines) {
