@@ -1,9 +1,7 @@
 package theme
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -90,9 +88,6 @@ func ThemesDir() (string, error) {
 	return filepath.Join(d, "themes"), nil
 }
 
-// LoadOrInitPurple loads themes/purple.json if present and valid.
-// Otherwise it writes Purple() to that path and returns it.
-// The returned theme is also installed as Current.
 // LoadOrInitPurple installs the active theme (persisted name, default purple).
 // Writes the theme file if missing. Compatibility wrapper for startup.
 func LoadOrInitPurple() (Theme, error) {
