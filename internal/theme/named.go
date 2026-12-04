@@ -25,6 +25,7 @@ func Builtins() []Named {
 		{"red", Red()},
 		{"blue", Blue()},
 		{"ergo", Ergo()},
+		{"rainbow", Rainbow()},
 	}
 }
 
@@ -93,6 +94,29 @@ func Ergo() Theme {
 		BgInput:     "#1E1A2E",
 		BgModal:     "#2A2440",
 		BgSelect:    "#3D3458",
+	}
+}
+
+// Rainbow is a modern multi-marker theme. Accents cycle through a
+// contemporary spectrum (magenta, cyan, violet, indigo) on deep
+// charcoal backgrounds. Not monochromatic.
+func Rainbow() Theme {
+	return Theme{
+		Dark:        true,
+		Primary:     "#F472B6", // magenta
+		Bright:      "#22D3EE", // cyan
+		Soft:        "#A78BFA", // violet
+		Deep:        "#6366F1", // indigo
+		Muted:       "#64748B", // slate
+		Text:        "#F8FAFC",
+		Dim:         "#94A3B8",
+		Faint:       "#64748B",
+		BgRoot:      "#0B0F19",
+		BgReasoning: "#111827",
+		BgActivity:  "#0F172A",
+		BgInput:     "#1E293B",
+		BgModal:     "#1E1B4B",
+		BgSelect:    "#312E81",
 	}
 }
 
