@@ -3,6 +3,20 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.291",
+      "date": "2026-12-04",
+      "title": "Darker agent label",
+      "summary": "The agent name in the status bar uses the darker Deep accent instead of Bright.",
+      "changes": {
+        "changed": [
+          {
+            "text": "The agent label in the status bar is a darker hue.",
+            "details": "Agent name now uses the theme Deep role (HexViolet) instead of Bright."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.290",
       "date": "2026-12-04",
       "title": "Explicit red, blue, and ergo themes",
