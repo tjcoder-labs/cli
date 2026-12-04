@@ -97,26 +97,26 @@ func Ergo() Theme {
 	}
 }
 
-// Rainbow is a modern multi-marker theme. Accents cycle through a
-// contemporary spectrum (magenta, cyan, violet, indigo) on deep
-// charcoal backgrounds. Not monochromatic.
+// Rainbow walks the spectrum across roles so the UI reads as rainbow,
+// not a single hue. Accents are red, orange, yellow, green, blue,
+// indigo, violet. Backgrounds carry a faint spectral tint.
 func Rainbow() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#F472B6", // magenta
-		Bright:      "#22D3EE", // cyan
-		Soft:        "#A78BFA", // violet
-		Deep:        "#6366F1", // indigo
-		Muted:       "#64748B", // slate
-		Text:        "#F8FAFC",
-		Dim:         "#94A3B8",
-		Faint:       "#64748B",
-		BgRoot:      "#0B0F19",
-		BgReasoning: "#111827",
-		BgActivity:  "#0F172A",
-		BgInput:     "#1E293B",
-		BgModal:     "#1E1B4B",
-		BgSelect:    "#312E81",
+		Primary:     "#FF4D6D", // red
+		Bright:      "#FFB020", // orange / gold
+		Soft:        "#FFE14D", // yellow
+		Deep:        "#3DDC97", // green
+		Muted:       "#4CC9F0", // cyan-blue
+		Text:        "#F8F7FF",
+		Dim:         "#C4B5FD", // violet
+		Faint:       "#818CF8", // indigo
+		BgRoot:      "#0A0A12",
+		BgReasoning: "#140E18", // faint red-violet
+		BgActivity:  "#0E1410", // faint green
+		BgInput:     "#121018", // faint violet
+		BgModal:     "#16120A", // faint amber
+		BgSelect:    "#0E1218", // faint blue
 	}
 }
 
