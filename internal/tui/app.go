@@ -118,8 +118,8 @@ func paletteFromTheme(t theme.Theme) Palette {
 	}
 }
 
-// darkPalette returns the default dark palette (brand purple primary).
-func darkPalette() Palette { return paletteFromTheme(theme.MustNew(theme.Current().Primary, true)) }
+// darkPalette returns the palette for the active theme (typed purple by default).
+func darkPalette() Palette { return paletteFromTheme(theme.Current()) }
 
 // lightPalette returns the light variant of the current primary.
 func lightPalette() Palette { return paletteFromTheme(theme.MustNew(theme.Current().Primary, false)) }
@@ -617,6 +617,8 @@ func New(provider client.Provider, registry *tools.Registry, workspaceRoot, mode
 		state = session.State{}
 	}
 	cfg := loadConfigFromDisk(workspaceRoot)
+	// Install the active theme (typed purple default, or on-disk purple.json).
+	_, _ = theme.LoadOrInitPurple()
 	app := &App{
 		tv:            tview.NewApplication(),
 		provider:      provider,
