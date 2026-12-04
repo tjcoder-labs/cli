@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.296",
+      "date": "2026-12-04",
+      "title": "Brighter atom theme",
+      "summary": "The atom theme uses a brighter, more modern take on Atom One Dark.",
+      "changes": {
+        "changed": [
+          {
+            "text": "The atom theme accents are brighter and more saturated.",
+            "details": "Sky blue, amber, green, violet and rose on a cleaner charcoal. Delete themes/atom.json to pick up the new markers.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.295",
       "date": "2026-12-04",
       "title": "Atom theme",
