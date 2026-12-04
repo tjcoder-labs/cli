@@ -17,9 +17,10 @@ func TestBuiltinsIncludePurple(t *testing.T) {
 
 func TestRedBlueErgoExplicit(t *testing.T) {
 	for name, want := range map[string]Theme{
-		"red":  Red(),
-		"blue": Blue(),
-		"ergo": Ergo(),
+		"red":     Red(),
+		"blue":    Blue(),
+		"ergo":    Ergo(),
+		"rainbow": Rainbow(),
 	} {
 		got, ok := ByName(name)
 		if !ok {
