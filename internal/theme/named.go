@@ -16,38 +16,83 @@ type Named struct {
 	Theme Theme
 }
 
-// Builtins returns the shipped themes. Purple is the typed baseline.
-// Red and blue are monochromatic starting points (New from a primary).
-// Ergo is an explicit multi-marker theme inspired by the ergo vscode
-// extension; markers may be tuned in the on-disk file.
+// Builtins returns the shipped themes. Every theme has explicit markers.
+// Purple is the baseline. Red and blue are monochromatic (one primary,
+// supporting shades of that hue). Ergo is multi-marker.
 func Builtins() []Named {
 	return []Named{
 		{"purple", Purple()},
-		{"red", MustNew("#E5484D", true)},
-		{"blue", MustNew("#2F80ED", true)},
+		{"red", Red()},
+		{"blue", Blue()},
 		{"ergo", Ergo()},
 	}
 }
 
-// Ergo is the explicit multi-marker theme inspired by the ergo vscode
-// extension. Values are starting points; edit themes/ergo.json to tune.
+// Red is the monochromatic red theme. Markers are the resolved values
+// from the dark recipes with primary #E5484D.
+func Red() Theme {
+	return Theme{
+		Dark:        true,
+		Primary:     "#E5484D",
+		Bright:      "#FFA3A6",
+		Soft:        "#FDBEC0",
+		Deep:        "#ED3B41",
+		Muted:       "#7C3134",
+		Text:        "#F5E1E1",
+		Dim:         "#B18B8C",
+		Faint:       "#6E494B",
+		BgRoot:      "#000000",
+		BgReasoning: "#140707",
+		BgActivity:  "#120505",
+		BgInput:     "#240E0F",
+		BgModal:     "#3A1718",
+		BgSelect:    "#4E2021",
+	}
+}
+
+// Blue is the monochromatic blue theme. Markers are the resolved values
+// from the dark recipes with primary #2F80ED.
+func Blue() Theme {
+	return Theme{
+		Dark:        true,
+		Primary:     "#2F80ED",
+		Bright:      "#A3CAFF",
+		Soft:        "#BED9FD",
+		Deep:        "#3B87ED",
+		Muted:       "#31517C",
+		Text:        "#E1E9F5",
+		Dim:         "#8B9BB1",
+		Faint:       "#49596E",
+		BgRoot:      "#000000",
+		BgReasoning: "#070D14",
+		BgActivity:  "#050B12",
+		BgInput:     "#0E1724",
+		BgModal:     "#17263A",
+		BgSelect:    "#20344E",
+	}
+}
+
+// Ergo is the multi-marker theme inspired by the ergo vscode extension.
+// Accent is the brand purple; supporting roles are not pure shades of
+// that hue so the theme is visibly distinct from purple. Tune
+// themes/ergo.json to match the extension more closely.
 func Ergo() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#A78BFA",
+		Primary:     "#A77CF8",
 		Bright:      "#C4B5FD",
-		Soft:        "#DDD6FE",
+		Soft:        "#E9D5FF",
 		Deep:        "#7C3AED",
 		Muted:       "#5B21B6",
-		Text:        "#EDE9FE",
-		Dim:         "#A78BFA",
-		Faint:       "#6D28D9",
-		BgRoot:      "#0F0A1A",
-		BgReasoning: "#1A1228",
-		BgActivity:  "#161022",
-		BgInput:     "#221A32",
-		BgModal:     "#2A2040",
-		BgSelect:    "#3B2A58",
+		Text:        "#F5F3FF",
+		Dim:         "#C4B5FD",
+		Faint:       "#8B5CF6",
+		BgRoot:      "#0C0A12",
+		BgReasoning: "#161222",
+		BgActivity:  "#12101C",
+		BgInput:     "#1E1A2E",
+		BgModal:     "#2A2440",
+		BgSelect:    "#3D3458",
 	}
 }
 
@@ -94,7 +139,7 @@ func SetActive(name string) (Theme, error) {
 }
 
 // LoadActive installs the persisted theme (or purple) as Current.
-// Writes purple.json on first run.
+// Writes the theme file on first run.
 func LoadActive() (Theme, error) {
 	return SetActive(ActiveName())
 }
