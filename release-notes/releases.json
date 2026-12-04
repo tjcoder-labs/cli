@@ -5,6 +5,23 @@
     {
       "version": "0.9.290",
       "date": "2026-12-04",
+      "title": "Explicit red, blue, and ergo themes",
+      "summary": "Red, blue, and ergo are fully defined theme files with explicit colour markers. Red and blue are monochromatic; ergo is multi-marker.",
+      "changes": {
+        "added": [
+          {
+            "text": "Red, blue, and ergo themes are available in /themes.",
+            "details": "Red (#E5484D) and blue (#2F80ED) are monochromatic. Ergo is a multi-marker theme with the brand purple accent and distinct backgrounds. All markers are explicit and editable under ~/.config/tjcoder/coder-cli/themes.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.9.290",
+      "date": "2026-12-04",
       "title": "Theme switch updates markdown; purple stays the baseline",
       "summary": "Switching themes rebuilds the markdown streams so new transcript and cognition text use the new colours. Existing purple history is left as written.",
       "changes": {
