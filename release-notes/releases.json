@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.294",
+      "date": "2026-12-04",
+      "title": "Rainbow theme walks the spectrum",
+      "summary": "The rainbow theme now uses red, orange, yellow, green, blue, indigo and violet across roles.",
+      "changes": {
+        "changed": [
+          {
+            "text": "The rainbow theme uses spectral colours instead of a single cool palette.",
+            "details": "Roles are red, orange, yellow, green, cyan-blue, indigo and violet. Backgrounds carry a faint spectral tint. Delete themes/rainbow.json to pick up the new markers.",
+            "commands": [
+              "/themes"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.293",
       "date": "2026-12-04",
       "title": "Rainbow theme",
