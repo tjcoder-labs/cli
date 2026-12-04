@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.288",
+      "date": "2026-12-04",
+      "title": "Termux install path and theme build fix",
+      "summary": "make install on Termux now places the binary in \\$PREFIX/bin. Unused imports in the theme loader are removed.",
+      "changes": {
+        "fixed": [
+          {
+            "text": "make install on Termux installs to \\$PREFIX/bin so coder is on PATH.",
+            "details": "Termux sets PREFIX to the root (/data/.../usr). The Makefile treated PREFIX as the bin directory and wrote .../usr/coder. It now detects Termux and installs to \\$PREFIX/bin. Override with INSTALL_DIR."
+          },
+          {
+            "text": "Theme loader builds: unused imports removed from internal/theme/file.go."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.287",
       "date": "2026-12-04",
       "title": "Themes: typed purple baseline and /theme",
