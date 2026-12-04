@@ -97,25 +97,26 @@ func Ergo() Theme {
 	}
 }
 
-// Atom matches Atom One Dark (atom/one-dark-syntax).
-// Background #282c34, foreground #abb2bf, syntax accents from the theme.
+// Atom is a brighter, modern take on Atom One Dark. Same roles
+// (blue / yellow / green / purple / red) with higher saturation
+// and cleaner contrast.
 func Atom() Theme {
 	return Theme{
 		Dark:        true,
-		Primary:     "#61AFEF", // blue (functions)
-		Bright:      "#E5C07B", // yellow (types)
-		Soft:        "#98C379", // green (strings)
-		Deep:        "#C678DD", // purple (keywords)
-		Muted:       "#E06C75", // red (tags / variables)
-		Text:        "#ABB2BF",
-		Dim:         "#5C6370", // comments
-		Faint:       "#4B5263", // gutter
-		BgRoot:      "#282C34",
-		BgReasoning: "#21252B",
-		BgActivity:  "#21252B",
-		BgInput:     "#2C313C",
-		BgModal:     "#2C313A",
-		BgSelect:    "#3E4451",
+		Primary:     "#38BDF8", // sky blue
+		Bright:      "#FBBF24", // amber
+		Soft:        "#4ADE80", // green
+		Deep:        "#C084FC", // violet
+		Muted:       "#FB7185", // rose
+		Text:        "#F1F5F9",
+		Dim:         "#94A3B8",
+		Faint:       "#64748B",
+		BgRoot:      "#1E222A",
+		BgReasoning: "#181C24",
+		BgActivity:  "#1A1E26",
+		BgInput:     "#252A34",
+		BgModal:     "#2A303C",
+		BgSelect:    "#334155",
 	}
 }
 
