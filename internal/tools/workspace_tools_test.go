@@ -146,7 +146,8 @@ func TestRunCommandOnSSHWorkspace(t *testing.T) {
 	}
 	// Local still runs locally.
 	res = mustRun(t, runCommandTool{}, env, map[string]any{"command": "pwd"})
-	if strings.TrimSpace(res.Content) != local {
+	// Local results end with an "[exit code N · duration]" footer.
+	if first, _, _ := strings.Cut(res.Content, "\n"); first != local || !strings.Contains(res.Content, "[exit code 0 · ") {
 		t.Fatalf("local pwd = %q", res.Content)
 	}
 }

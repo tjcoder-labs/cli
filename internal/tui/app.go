@@ -658,6 +658,13 @@ func New(provider client.Provider, registry *tools.Registry, workspaceRoot, mode
 	app.runner.PersistSession = app.saveSession
 	app.runner.NotifyBackgroundJob = app.recordBackgroundJobNotice
 	app.runner.SyncSession = func() { app.postUIWait(func() { _ = app.saveSession() }) }
+	// A run_command promoted to a background job finished. If a turn is
+	// running it picks the result up before its next model call; else
+	// (or once the current turn settles) continue the conversation with
+	// the result, without re-sending the user's last prompt.
+	app.runner.OnAsyncReady = func() {
+		app.postUI(func() { app.whenIdle(app.resumeAsyncResults) })
+	}
 	// Wire the steering channel last: it must exist on the App
 	// before we hand a reference to the runner so a submit() that
 	// races with the very first turn still has somewhere to send.
@@ -4097,7 +4104,32 @@ func (a *App) launchTurn(prompt, agentNameOverride string) {
 // block that the runner attaches to the latest user message of each
 // request (never to stored history). "" sends no block.
 func (a *App) launchTurnWithContext(prompt, agentNameOverride, turnContext string) {
-	a.lastTurnPrompt = prompt
+	a.launchTurnOpts(prompt, agentNameOverride, turnContext, false)
+}
+
+// resumeAsyncResults starts a continuation turn when promoted run_command
+// results are queued and no turn is running. UI goroutine (via whenIdle).
+func (a *App) resumeAsyncResults() {
+	if a.busy || a.runner.PendingAsync() == 0 {
+		return
+	}
+	a.appendActivity("A background command finished; continuing with its result")
+	a.busy = true
+	a.assistantState = "thinking"
+	a.assistantStamp = ""
+	a.startSpinner()
+	a.refreshFooter()
+	a.appendAssistantTurnLabel()
+	a.transcript.ScrollToEnd()
+	a.launchTurnOpts(a.lastTurnPrompt, "", "", true)
+}
+
+// launchTurnOpts is launchTurnWithContext; continuation runs the agent on
+// the existing history (new async results) without a new user message.
+func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, continuation bool) {
+	if !continuation {
+		a.lastTurnPrompt = prompt
+	}
 	// A turn is starting, so whatever message was waiting on a sign-in has
 	// been superseded.
 	a.pendingResend = nil
@@ -4139,6 +4171,9 @@ func (a *App) launchTurnWithContext(prompt, agentNameOverride, turnContext strin
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		ctx = tooling.WithTurnContext(ctx, turnContext)
+		if continuation {
+			ctx = tooling.WithContinuation(ctx)
+		}
 		nextHistory, err := a.runner.Run(ctx, history, prompt, agentCfg, model, enabled, a.handleEvent)
 		a.postUI(func() {
 			a.flushMarkdownStreams()

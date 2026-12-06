@@ -24,6 +24,27 @@ func WithTurnContext(ctx context.Context, block string) context.Context {
 	return context.WithValue(ctx, turnContextKey{}, block)
 }
 
+// continuationKey marks a Run that continues the conversation without a
+// new user message (see WithContinuation).
+type continuationKey struct{}
+
+// WithContinuation makes Runner.Run continue from history without
+// appending prompt as a user message. Hosts use it to resume a finished
+// turn when an async tool result (a promoted run_command) arrives, so the
+// model sees the result without the user's last prompt being repeated.
+func WithContinuation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, continuationKey{}, true)
+}
+
+// IsContinuation reports whether ctx was made by WithContinuation.
+func IsContinuation(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(continuationKey{}).(bool)
+	return v
+}
+
 // TurnContextFrom returns the block installed by WithTurnContext, or "".
 func TurnContextFrom(ctx context.Context) string {
 	if ctx == nil {

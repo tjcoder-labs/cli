@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tjcoder-labs/cli/internal/agent"
@@ -131,9 +132,78 @@ type Runner struct {
 	// pendingSteering stores a message consumed by the runChatTurn
 	// watcher that hasn't yet been processed by the main Run loop.
 	pendingSteering string
+
+	// asyncMu guards asyncPending: final results of tool calls that
+	// returned before their work finished (a run_command promoted to a
+	// background job). The loop drains them into history before each
+	// model call; when no turn is running, OnAsyncReady asks the host to
+	// start a continuation turn (see WithContinuation).
+	asyncMu      sync.Mutex
+	asyncPending []asyncToolResult
+	inTurn       atomic.Bool
+	// OnAsyncReady, when non-nil, is called on a fresh goroutine when an
+	// async result is queued while no turn is running, including one that
+	// arrived during the final model call of a turn that then ended. When
+	// nil, tools fall back to background_job notices (ExecEnv.AsyncResult
+	// is left unset), so a result is never stranded in the queue.
+	OnAsyncReady func()
 }
 
 const defaultMaxToolSteps = 8
+
+// asyncToolResult is the final result of a promoted tool call.
+type asyncToolResult struct {
+	toolName string
+	res      tools.Result
+	err      error
+}
+
+// enqueueAsync queues a final async tool result. It is the callback handed
+// to tools as ExecEnv.AsyncResult and never blocks.
+func (r *Runner) enqueueAsync(toolName string, res tools.Result, err error) {
+	r.asyncMu.Lock()
+	r.asyncPending = append(r.asyncPending, asyncToolResult{toolName, res, err})
+	r.asyncMu.Unlock()
+	if !r.inTurn.Load() && r.OnAsyncReady != nil {
+		go r.OnAsyncReady()
+	}
+}
+
+// drainAsync returns and clears the queued async tool results.
+func (r *Runner) drainAsync() []asyncToolResult {
+	r.asyncMu.Lock()
+	defer r.asyncMu.Unlock()
+	out := r.asyncPending
+	r.asyncPending = nil
+	return out
+}
+
+// PendingAsync reports how many async results are waiting for a turn.
+func (r *Runner) PendingAsync() int {
+	r.asyncMu.Lock()
+	defer r.asyncMu.Unlock()
+	return len(r.asyncPending)
+}
+
+// appendAsyncResults moves queued async results into history. They are
+// system messages, not tool messages: the tool call that started the work
+// already got its own (promotion) tool result, so a second tool message
+// would have no call to pair with. A failure keeps the command's output.
+func (r *Runner) appendAsyncResults(history []client.Message, onEvent func(Event)) []client.Message {
+	for _, p := range r.drainAsync() {
+		content := p.res.Content
+		if p.err != nil {
+			content = tools.FailureText(p.toolName, p.res, p.err)
+			if onEvent != nil {
+				onEvent(Event{Type: EventError, ToolName: p.toolName, Text: fmt.Sprintf("tool %s failed: %v", p.toolName, p.err)})
+			}
+		} else if onEvent != nil {
+			onEvent(Event{Type: EventToolResult, ToolName: p.toolName, Text: p.res.Preview})
+		}
+		history = append(history, client.Message{Role: "system", ToolName: p.toolName, Content: content})
+	}
+	return history
+}
 
 type thoughtParser struct {
 	buf        string
@@ -343,6 +413,15 @@ func thinkMode(state *session.State) string {
 }
 
 func (r *Runner) Run(ctx context.Context, history []client.Message, prompt string, agentCfg agent.Config, model string, enabledTools []string, onEvent func(Event)) ([]client.Message, error) {
+	r.inTurn.Store(true)
+	defer func() {
+		r.inTurn.Store(false)
+		// A result queued during the turn's last model call (after the
+		// final drain) would otherwise wait for the user's next message.
+		if r.OnAsyncReady != nil && r.PendingAsync() > 0 {
+			go r.OnAsyncReady()
+		}
+	}()
 	if r.Observer == nil {
 		return r.run(ctx, history, prompt, agentCfg, model, enabledTools, onEvent)
 	}
@@ -366,7 +445,9 @@ func (r *Runner) run(ctx context.Context, history []client.Message, prompt strin
 	// stepGrant is the configured cap. Continue adds this many steps,
 	// not a hardcoded default, so /config toolMax is what the user gets.
 	stepGrant := r.MaxSteps
-	history = append(history, client.Message{Role: "user", Content: prompt})
+	if !IsContinuation(ctx) {
+		history = append(history, client.Message{Role: "user", Content: prompt})
+	}
 	history = r.drainBackgroundNotices(history)
 	defs := r.Registry.Definitions(enabledTools)
 	offered := make(map[string]bool, len(defs))
@@ -469,6 +550,7 @@ budget:
 
 		// 1. The model generates its response for the current turn
 		history = r.drainBackgroundNotices(history)
+		history = r.appendAsyncResults(history, onEvent)
 		if r.LiveEnabledTools != nil {
 			defs = r.Registry.Definitions(r.LiveEnabledTools())
 			offered = make(map[string]bool, len(defs))
@@ -568,10 +650,12 @@ budget:
 				if onEvent != nil {
 					onEvent(Event{Type: EventError, ToolName: call.Function.Name, Text: errText})
 				}
+				// Keep the tool's output (e.g. a failing command's
+				// stderr) next to the error, not just the error.
 				history = append(history, client.Message{
 					Role:     "tool",
 					ToolName: call.Function.Name,
-					Content:  errText,
+					Content:  tools.FailureText(call.Function.Name, result, err),
 				})
 				continue
 			}
@@ -918,6 +1002,17 @@ func (r *Runner) ExecEnv() tools.ExecEnv {
 		Sink: r.HighlightSink, CommandSink: r.CLICommandSink,
 		SessionState: r.SessionState, PersistSession: r.PersistSession,
 		BackgroundJobMu: &r.BackgroundJobMu, NotifyBackgroundJob: r.NotifyBackgroundJob,
+		AsyncResult: r.asyncResultSink(),
 		SyncSession: r.SyncSession,
 		Prompter:    r.Prompter, Sudo: r.Sudo, Workspaces: r.Workspaces}
+}
+
+// asyncResultSink is ExecEnv.AsyncResult: the runner's queue when a host
+// can resume finished turns (OnAsyncReady), else nil so promoted commands
+// post a background_job notice instead of waiting in a queue nobody reads.
+func (r *Runner) asyncResultSink() func(string, tools.Result, error) {
+	if r.OnAsyncReady == nil {
+		return nil
+	}
+	return r.enqueueAsync
 }

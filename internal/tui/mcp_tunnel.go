@@ -430,6 +430,11 @@ func (r *interactiveMCPRegistry) Execute(ctx context.Context, name string, args 
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err
 	}
+	// The MCP caller gets run_command output in this call when it finishes
+	// within wait_ms. A command promoted to a job must not resume the TUI
+	// agent's turn (it did not ask for it): without AsyncResult the final
+	// result becomes a background_job notice the caller can poll.
+	v.env.AsyncResult = nil
 	result, err := r.app.registry.Execute(ctx, name, args, v.env)
 	// Local sudo records stay in the TUI. Consumers receive command output or
 	// a denial, not whether approval was once-only or session-wide.

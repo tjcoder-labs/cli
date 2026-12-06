@@ -43,6 +43,12 @@ type ExecEnv struct {
 	// NotifyBackgroundJob delivers a durable system message to the live
 	// conversation. Implementations must not block on a provider call.
 	NotifyBackgroundJob func(client.Message)
+	// AsyncResult, when non-nil, delivers the final result of a tool call
+	// that returned before its work completed (a run_command promoted to a
+	// background job). The runner feeds it into the conversation before
+	// the next model call, or resumes a finished turn. Implementations
+	// must not block; nil means "post a background_job notice instead".
+	AsyncResult func(toolName string, res Result, err error)
 	// Prompter, when non-nil, lets tools ask the user numbered-choice
 	// questions and authorizations inline in the transcript (ask_user,
 	// the sudo gate). nil means headless: tools must not block on a user.
@@ -240,6 +246,18 @@ func boolProp(description string) map[string]any {
 
 func arrayProp(description string, items map[string]any) map[string]any {
 	return map[string]any{"type": "array", "description": description, "items": items}
+}
+
+// FailureText is the tool-result text for a failed call: the error, then
+// the tool's own output when it has any beyond the error, so a failing
+// command's stdout/stderr reaches the model like a successful one's.
+func FailureText(toolName string, res Result, err error) string {
+	text := fmt.Sprintf("tool %s failed: %v", toolName, err)
+	content := strings.TrimSpace(res.Content)
+	if content != "" && content != strings.TrimSpace(err.Error()) {
+		text += "\n" + res.Content
+	}
+	return text
 }
 
 func preview(text string) string {

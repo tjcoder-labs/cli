@@ -3,6 +3,43 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.302",
+      "date": "2026-12-06",
+      "title": "run_command answers fast commands at once and promotes slow ones in place",
+      "summary": "run_command now waits briefly for a command: quick ones return their output, exit code and duration in the same call, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.",
+      "changes": {
+        "added": [
+          {
+            "text": "run_command takes wait_ms (default 1500): a command that finishes in time returns its output, exit code and duration inline.",
+            "details": "A command still running when the window closes is promoted to a background job in place: the same process keeps running, output so far is carried into the job log and returned with the job id, and nothing is re-run. wait_ms=0 or background=true returns a job id immediately. Builds on TJ's async-run-command branch: its result queue, resume hook and tests were reused.",
+            "commands": [
+              "/tools"
+            ]
+          },
+          {
+            "text": "A promoted command's final result is fed back into the conversation, and a finished turn continues with it automatically.",
+            "details": "The result arrives as a system message before the next model call. If no turn is running, a continuation turn starts without re-sending your last message. A result that lands during a turn's final reply still resumes once the turn ends. Over the MCP tunnel the caller polls background_job instead, and the TUI agent is not woken."
+          }
+        ],
+        "changed": [
+          {
+            "text": "timeout_seconds bounds the whole run of a foreground command, even after promotion, and the timeout kills the command's whole process group.",
+            "details": "Only background=true jobs keep the one-hour minimum. Cancelling a turn while a command is still in its wait window kills it as before; once promoted it runs until it exits or its timeout."
+          },
+          {
+            "text": "Failed tool calls keep their output next to the error, in the conversation and in MCP replies.",
+            "details": "A failing command's stdout and stderr now reach the model instead of only \"tool run_command failed: exit status N\"."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "run_command and background jobs no longer fail with \"mkdir /.ergo-cli-go: read-only file system\" when the workspace root is / or empty.",
+            "details": "Job folders are created only when a command is promoted, and a workspace root of / or empty falls back to the user cache folder (coder/jobs), then the temp folder. Nothing is ever created at a filesystem root, so a tunnel started from / on macOS keeps working."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.286",
       "date": "2026-11-28",
       "title": "Restore the approved sign-in wording",

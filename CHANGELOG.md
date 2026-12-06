@@ -4,6 +4,29 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.302 — 2026-12-06
+
+**run_command answers fast commands at once and promotes slow ones in place.** run_command now waits briefly for a command: quick ones return their output, exit code and duration in the same call, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.
+
+### Added
+
+- run_command takes wait_ms (default 1500): a command that finishes in time returns its output, exit code and duration inline. (`/tools`)
+  A command still running when the window closes is promoted to a background job in place: the same process keeps running, output so far is carried into the job log and returned with the job id, and nothing is re-run. wait_ms=0 or background=true returns a job id immediately. Builds on TJ's async-run-command branch: its result queue, resume hook and tests were reused.
+- A promoted command's final result is fed back into the conversation, and a finished turn continues with it automatically.
+  The result arrives as a system message before the next model call. If no turn is running, a continuation turn starts without re-sending your last message. A result that lands during a turn's final reply still resumes once the turn ends. Over the MCP tunnel the caller polls background_job instead, and the TUI agent is not woken.
+
+### Changed
+
+- timeout_seconds bounds the whole run of a foreground command, even after promotion, and the timeout kills the command's whole process group.
+  Only background=true jobs keep the one-hour minimum. Cancelling a turn while a command is still in its wait window kills it as before; once promoted it runs until it exits or its timeout.
+- Failed tool calls keep their output next to the error, in the conversation and in MCP replies.
+  A failing command's stdout and stderr now reach the model instead of only "tool run_command failed: exit status N".
+
+### Fixed
+
+- run_command and background jobs no longer fail with "mkdir /.ergo-cli-go: read-only file system" when the workspace root is / or empty.
+  Job folders are created only when a command is promoted, and a workspace root of / or empty falls back to the user cache folder (coder/jobs), then the temp folder. Nothing is ever created at a filesystem root, so a tunnel started from / on macOS keeps working.
+
 ## 0.9.286 — 2026-11-28
 
 **Restore the approved sign-in wording.** The sign-in menu, email form, code and success screens, and failure messages now use the approved wording. Layout for short and narrow terminals, environment-key handling, and heading alignment are unchanged.

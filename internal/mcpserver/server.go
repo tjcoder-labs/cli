@@ -142,7 +142,8 @@ func (s *Server) Handle(ctx context.Context, data []byte) []byte {
 		}
 		text := result.Content
 		if err != nil {
-			text = fmt.Sprintf("tool %s failed: %v", p.Name, err)
+			// Keep a failing command's output, not just its error.
+			text = tools.FailureText(p.Name, result, err)
 		}
 		return reply(r.ID, map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": err != nil}, 0, "")
 	default:

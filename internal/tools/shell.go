@@ -65,36 +65,40 @@ func safeCommand(command string) error {
 	return nil
 }
 
-type runCommandTool struct{}
+// runCommandTool is run_command. noPromote (run_test) waits for the
+// command to finish instead of promoting it to a background job.
+type runCommandTool struct{ noPromote bool }
 
 func (runCommandTool) Definition() client.ToolDefinition {
 	return client.ToolDefinition{
 		Type: "function",
 		Function: client.FunctionDefinition{
 			Name:        "run_command",
-			Description: "Run a shell command inside the workspace with timeout protection and read its result. Set background=true for long-running or parallel work that should continue after the current turn, then use background_job to read its status and output. For background work, set check_after_seconds to be notified of progress after that many seconds instead of running a blocking status check. Output may be truncated at about 50 KB (marked ...[truncated]...). Do not use this for output the user should follow live (dev servers, tail -f, test watchers); use ui_control canvas watch mode (command + optional interval_seconds) for that, and stop the watch when done.",
+			Description: "Run a shell command inside the workspace and read its result. The call waits up to wait_ms (default 1500) for the command: if it finishes in time you get its output, exit code and duration right away. If it is still running, the same process (not a re-run) is promoted to a background job and the call returns the output so far plus a job id; use background_job with that id to read status and output, and in an interactive session the final result is also delivered to the conversation when it finishes. timeout_seconds (default 20, max 1800) bounds the whole run, including after promotion; the process is killed when it expires. Set background=true (or wait_ms=0) to get a job id immediately for long-running or parallel work. stdin is not attached (reads get EOF); set use_pty=true for programs that need a terminal (runs synchronously). For background work, set check_after_seconds to be notified of progress. Output may be truncated at about 50 KB (marked ...[truncated]...). Do not use this for output the user should follow live (dev servers, tail -f, test watchers); use ui_control canvas watch mode (command + optional interval_seconds) for that, and stop the watch when done.",
 			Parameters: objectSchema([]string{"command"}, map[string]any{
 				"command":             stringProp("Shell command to execute."),
 				"cwd":                 stringProp("Optional working directory."),
-				"timeout_seconds":     numberProp("Optional timeout in seconds. Default 20, max 1800."),
+				"timeout_seconds":     numberProp("Optional timeout in seconds for the whole run, including after promotion to a job. Default 20, max 1800. background=true jobs get at least 1 hour."),
+				"wait_ms":             numberProp("Milliseconds to wait for the command before promoting it to a background job. Default 1500, max 300000. 0 returns a job id immediately (like background=true)."),
 				"background":          boolProp("If true, start the command in the background and return immediately with a job id. For interactive scans, prefer a command's native timeout and set timeout_seconds slightly higher."),
 				"check_after_seconds": numberProp("Background jobs only: seconds to wait before a progress update is injected into the conversation so you can see status without a blocking check. Omit to only be notified when the job finishes."),
-				"use_pty":             boolProp("If true, run the command in a pseudo-terminal (PTY). This is required for tools that detect if they are running in a real terminal, like bluetoothctl."),
+				"use_pty":             boolProp("If true, run the command in a pseudo-terminal (PTY), synchronously until it exits or times out (no promotion). This is required for tools that detect if they are running in a real terminal, like bluetoothctl."),
 				"workspace":           workspaceProp(),
 			}),
 		},
 	}
 }
 
-func (runCommandTool) Execute(ctx context.Context, raw json.RawMessage, env ExecEnv) (Result, error) {
+func (t runCommandTool) Execute(ctx context.Context, raw json.RawMessage, env ExecEnv) (Result, error) {
 	var args struct {
-		Command           string `json:"command"`
-		Cwd               string `json:"cwd"`
-		TimeoutSeconds    int    `json:"timeout_seconds"`
-		Background        bool   `json:"background"`
-		CheckAfterSeconds int    `json:"check_after_seconds"`
-		UsePty            bool   `json:"use_pty"`
-		Workspace         string `json:"workspace"`
+		Command           string   `json:"command"`
+		Cwd               string   `json:"cwd"`
+		TimeoutSeconds    int      `json:"timeout_seconds"`
+		Background        bool     `json:"background"`
+		WaitMS            *float64 `json:"wait_ms"`
+		CheckAfterSeconds int      `json:"check_after_seconds"`
+		UsePty            bool     `json:"use_pty"`
+		Workspace         string   `json:"workspace"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return Result{}, err
@@ -150,6 +154,28 @@ func (runCommandTool) Execute(ctx context.Context, raw json.RawMessage, env Exec
 			cmd.Dir = dir
 			return cmd, nil
 		})
+	}
+
+	// Local non-PTY, non-sudo commands use the wait window: inline result
+	// when they finish within wait_ms, else the same process is promoted
+	// to a background job. Sudo (its grant ticket closes when this call
+	// returns) and PTY commands stay synchronous below.
+	if !args.UsePty && sudoGrantEnv == nil {
+		wait := time.Duration(defaultWaitMS) * time.Millisecond
+		if args.WaitMS != nil {
+			ms := *args.WaitMS
+			if ms < 0 {
+				ms = 0
+			}
+			if ms > maxWaitMS {
+				ms = maxWaitMS
+			}
+			wait = time.Duration(ms) * time.Millisecond
+		}
+		if t.noPromote {
+			wait = -1
+		}
+		return runForeground(ctx, env, args.Command, args.Cwd, dir, shellCmd, time.Duration(args.TimeoutSeconds)*time.Second, wait, nil, detach, sudoNote)
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(args.TimeoutSeconds)*time.Second)
@@ -250,7 +276,11 @@ func startBackgroundJob(env ExecEnv, command, cwd string, timeoutSeconds, checkA
 		return Result{}, fmt.Errorf("background execution unavailable: job synchronization is not configured")
 	}
 	jobID := fmt.Sprintf("job-%d", time.Now().UnixNano())
-	jobDir := filepath.Join(env.WorkspaceRoot, ".ergo-cli-go", "jobs", jobID)
+	base, err := jobsBaseDir(env.WorkspaceRoot)
+	if err != nil {
+		return Result{}, fmt.Errorf("create job dir: %w", err)
+	}
+	jobDir := filepath.Join(base, jobID)
 	if err := os.MkdirAll(jobDir, 0o700); err != nil {
 		return Result{}, fmt.Errorf("create job dir: %w", err)
 	}
@@ -552,5 +582,7 @@ func (runTestTool) Definition() client.ToolDefinition {
 }
 
 func (runTestTool) Execute(ctx context.Context, raw json.RawMessage, env ExecEnv) (Result, error) {
-	return runCommandTool{}.Execute(ctx, raw, env)
+	// run_test stays synchronous: a test run's result must be in hand
+	// before the runner issues the next model call.
+	return runCommandTool{noPromote: true}.Execute(ctx, raw, env)
 }
