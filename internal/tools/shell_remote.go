@@ -23,7 +23,7 @@ func runRemoteCommand(ctx context.Context, ws *workspace.Workspace, dir, command
 		}
 		return startBackgroundJob(env, ws.Name+": "+command, ws.Host+":"+dir, timeoutSeconds, checkAfterSeconds, func(runCtx context.Context) (*exec.Cmd, error) {
 			return ws.FS.Command(runCtx, dir, command, nil)
-		})
+		}, nil)
 	}
 	script := command
 	note := ""

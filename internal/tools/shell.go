@@ -149,7 +149,17 @@ func (runCommandTool) Execute(ctx context.Context, raw json.RawMessage, env Exec
 			}
 			cmd.Dir = dir
 			return cmd, nil
-		})
+		}, nil)
+	}
+
+	// Non-sudo foreground commands now run asynchronously: return a job
+	// id immediately and deliver the terminal result via env.AsyncResult
+	// so the runner feeds it back into the loop before the next model
+	// call, or resumes the turn if it already ended. Sudo stays
+	// synchronous — it already blocks on the user's inline grant, and the
+	// grant ticket must stay open for the process lifetime.
+	if sudoGrantEnv == nil && env.AsyncResult != nil {
+		return startAsyncCommand(env, args.Command, args.Cwd, args.TimeoutSeconds, dir, shellCmd, detach)
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(args.TimeoutSeconds)*time.Second)
@@ -241,8 +251,11 @@ func notifyBackgroundJob(env ExecEnv, msg string) {
 }
 
 // startBackgroundJob runs the command built by mk detached from the
-// turn, logging to the job dir, and records it in the session.
-func startBackgroundJob(env ExecEnv, command, cwd string, timeoutSeconds, checkAfterSeconds int, mk func(context.Context) (*exec.Cmd, error)) (Result, error) {
+// turn, logging to the job dir, and records it in the session. onDone,
+// when non-nil, is invoked (after the job is marked terminal and
+// persisted) with the final job record; it lets async foreground
+// commands hand their result back to the runner without blocking it.
+func startBackgroundJob(env ExecEnv, command, cwd string, timeoutSeconds, checkAfterSeconds int, mk func(context.Context) (*exec.Cmd, error), onDone func(session.BackgroundJob)) (Result, error) {
 	if env.SessionState == nil || env.PersistSession == nil {
 		return Result{Content: "Background execution unavailable: session persistence is not configured.", Preview: "background unavailable"}, nil
 	}
@@ -324,6 +337,9 @@ func startBackgroundJob(env ExecEnv, command, cwd string, timeoutSeconds, checkA
 		}
 		job.CompletedAt = time.Now().UTC().Format(time.RFC3339)
 		updateBackgroundJob(env, jobID, job)
+		if onDone != nil {
+			onDone(job)
+		}
 	}()
 	// Optional recurring, non-blocking progress: while the job runs, a
 	// ticker injects a short progress system message every check_after_seconds
@@ -334,6 +350,34 @@ func startBackgroundJob(env ExecEnv, command, cwd string, timeoutSeconds, checkA
 	}
 	msg := fmt.Sprintf("Started background job %s. Use background_job with job_id %s to read its status and output.", jobID, jobID)
 	return Result{Content: msg, Preview: msg}, nil
+}
+
+// startAsyncCommand runs a non-sudo foreground command through the same
+// detached job machinery as background=true, but returns a job id
+// immediately and hands the terminal result to env.AsyncResult so the
+// runner can feed it back into the loop (or resume a finished turn). The
+// command is detached from the turn context, so it survives the turn and
+// only the job's own timeout bounds it.
+func startAsyncCommand(env ExecEnv, command, cwd string, timeoutSeconds int, dir, shellCmd string, detach bool) (Result, error) {
+	return startBackgroundJob(env, command, cwd, timeoutSeconds, 0, func(runCtx context.Context) (*exec.Cmd, error) {
+		cmd := exec.CommandContext(runCtx, "bash", "-lc", shellCmd)
+		if detach {
+			detachFromTerminal(cmd, false)
+		}
+		cmd.Dir = dir
+		return cmd, nil
+	}, func(job session.BackgroundJob) {
+		output, _ := readOutput(job.OutputPath, maxOutput)
+		if output == "" && job.Error != "" {
+			output = job.Error
+		}
+		res := Result{Content: output, Preview: preview(output)}
+		var err error
+		if job.Status == "failed" {
+			err = fmt.Errorf("command failed: %s", job.Error)
+		}
+		env.AsyncResult("run_command", res, err)
+	})
 }
 
 // watchBackgroundJobProgress periodically appends a progress system message
@@ -552,5 +596,9 @@ func (runTestTool) Definition() client.ToolDefinition {
 }
 
 func (runTestTool) Execute(ctx context.Context, raw json.RawMessage, env ExecEnv) (Result, error) {
+	// run_test stays synchronous: a test run's result must be in-hand
+	// before the runner issues the next model call. Drop the async
+	// callback so runCommandTool's foreground path blocks as before.
+	env.AsyncResult = nil
 	return runCommandTool{}.Execute(ctx, raw, env)
 }

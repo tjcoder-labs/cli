@@ -4,6 +4,33 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.288 — 2026-12-05
+
+**run_command no longer blocks the conversation.** run_command now returns a job id immediately and delivers the command's output back into the conversation the moment it finishes, times out, or fails — even after the agent has finished its turn, which then resumes automatically.
+
+### Changed
+
+- run_command returns a job id at once instead of holding the turn for up to timeout_seconds. (`/tools`)
+  The command still runs detached with the same timeout bound, but the agent no longer waits on it. Previously a long command occupied the whole turn: the model could not reply and the interface could not report progress until it exited or the timeout killed it.
+- Command output is fed back into the conversation when the command finishes, times out, or fails.
+  The terminal result is queued and injected as a tool result before the next model call, so the agent reasons about the real output rather than a placeholder.
+- A command that finishes after the agent's turn ended resumes that turn automatically with the fresh output.
+  Previously the completion notice was only a passive system message that the agent saw on the next turn. Now the finished turn is resumed so the result is acted on immediately.
+
+### Fixed
+
+- run_test keeps its synchronous behaviour so test results are always available before the next model call.
+  run_test shares the run_command implementation. It deliberately clears the async callback so a test run's outcome is in hand before the agent continues.
+
+## 0.9.287 — 2026-12-01
+
+**Fix /memories to open the memories panel.** /memories now toggles the memories list panel like /tasks and /reminders, while /memory still opens the new-memory form.
+
+### Fixed
+
+- /memories now toggles the memories list panel instead of opening the new-memory form. (`/memories`, `/memory`)
+  The slash-command router collapsed both /memory and /memories onto the creation modal. /memory keeps creating a memory; /memories now shows the list, matching /tasks and /reminders.
+
 ## 0.9.286 — 2026-11-28
 
 **Restore the approved sign-in wording.** The sign-in menu, email form, code and success screens, and failure messages now use the approved wording. Layout for short and narrow terminals, environment-key handling, and heading alignment are unchanged.

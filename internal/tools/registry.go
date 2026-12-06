@@ -43,6 +43,12 @@ type ExecEnv struct {
 	// NotifyBackgroundJob delivers a durable system message to the live
 	// conversation. Implementations must not block on a provider call.
 	NotifyBackgroundJob func(client.Message)
+	// AsyncResult, when non-nil, delivers the terminal result of a tool
+	// call that returned before its work completed (async run_command).
+	// The runner feeds it back into the loop before the next model call,
+	// or resumes the turn if it already ended. Implementations must not
+	// block on a provider call; they only hand the result to the runner.
+	AsyncResult func(toolName string, res Result, err error)
 	// Prompter, when non-nil, lets tools ask the user numbered-choice
 	// questions and authorizations inline in the transcript (ask_user,
 	// the sudo gate). nil means headless: tools must not block on a user.

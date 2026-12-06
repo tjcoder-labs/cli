@@ -3,6 +3,50 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.288",
+      "date": "2026-12-05",
+      "title": "run_command no longer blocks the conversation",
+      "summary": "run_command now returns a job id immediately and delivers the command's output back into the conversation the moment it finishes, times out, or fails — even after the agent has finished its turn, which then resumes automatically.",
+      "changes": {
+        "changed": [
+          {
+            "text": "run_command returns a job id at once instead of holding the turn for up to timeout_seconds.",
+            "details": "The command still runs detached with the same timeout bound, but the agent no longer waits on it. Previously a long command occupied the whole turn: the model could not reply and the interface could not report progress until it exited or the timeout killed it.",
+            "commands": ["/tools"]
+          },
+          {
+            "text": "Command output is fed back into the conversation when the command finishes, times out, or fails.",
+            "details": "The terminal result is queued and injected as a tool result before the next model call, so the agent reasons about the real output rather than a placeholder."
+          },
+          {
+            "text": "A command that finishes after the agent's turn ended resumes that turn automatically with the fresh output.",
+            "details": "Previously the completion notice was only a passive system message that the agent saw on the next turn. Now the finished turn is resumed so the result is acted on immediately."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "run_test keeps its synchronous behaviour so test results are always available before the next model call.",
+            "details": "run_test shares the run_command implementation. It deliberately clears the async callback so a test run's outcome is in hand before the agent continues."
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.9.287",
+      "date": "2026-12-01",
+      "title": "Fix /memories to open the memories panel",
+      "summary": "/memories now toggles the memories list panel like /tasks and /reminders, while /memory still opens the new-memory form.",
+      "changes": {
+        "fixed": [
+          {
+            "text": "/memories now toggles the memories list panel instead of opening the new-memory form.",
+            "details": "The slash-command router collapsed both /memory and /memories onto the creation modal. /memory keeps creating a memory; /memories now shows the list, matching /tasks and /reminders.",
+            "commands": ["/memories", "/memory"]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.286",
       "date": "2026-11-28",
       "title": "Restore the approved sign-in wording",

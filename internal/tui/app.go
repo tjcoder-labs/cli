@@ -658,6 +658,20 @@ func New(provider client.Provider, registry *tools.Registry, workspaceRoot, mode
 	app.runner.PersistSession = app.saveSession
 	app.runner.NotifyBackgroundJob = app.recordBackgroundJobNotice
 	app.runner.SyncSession = func() { app.postUIWait(func() { _ = app.saveSession() }) }
+	app.runner.OnAsyncReady = func() {
+		// A pending async run_command finished after the turn ended.
+		// Resume the last turn on the UI thread so the fresh tool result
+		// (queued in the runner) is fed back before the next model call.
+		app.postUI(func() {
+			if app.busy {
+				return
+			}
+			if app.lastTurnPrompt == "" {
+				return
+			}
+			app.relaunchTurn(app.lastTurnPrompt)
+		})
+	}
 	// Wire the steering channel last: it must exist on the App
 	// before we hand a reference to the runner so a submit() that
 	// races with the very first turn still has somewhere to send.
@@ -2404,7 +2418,7 @@ func (a *App) handleSlashCommand(cmd string) {
 		a.openReminderModal()
 	case "task":
 		a.openTaskModal()
-	case "memory", "memories":
+	case "memory":
 		a.openMemoryModal()
 	case "config":
 		a.openConfigModal()
@@ -2412,7 +2426,7 @@ func (a *App) handleSlashCommand(cmd string) {
 		a.handleProvidersCommand(parts)
 	case "environment", "env":
 		a.openEnvironmentModal()
-	case "tasks", "reminders", "test", "articles":
+	case "tasks", "reminders", "memories", "test", "articles":
 		// Running a pane command again closes the pane.
 		a.togglePanel(command)
 	case "activity":
@@ -2473,7 +2487,7 @@ func (a *App) showHelp() {
 		"Work\n" +
 		"  /task                 create a task         /tasks      toggle tasks\n" +
 		"  /reminder             create a reminder     /reminders  toggle reminders\n" +
-		"  /memory               store a memory        /memories   same\n" +
+		"  /memory               store a memory        /memories   toggle memories\n" +
 		"  /canvas [path] [a-b]  open a file or range in the canvas\n" +
 		"  /watch [-n s] <cmd>   live colorized command output; stop|restart|clear|close\n" +
 		"                        Ctrl+E focus · f follow · s stop · r rerun · c clear\n" +

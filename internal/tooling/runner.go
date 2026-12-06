@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tjcoder-labs/cli/internal/agent"
@@ -131,9 +132,51 @@ type Runner struct {
 	// pendingSteering stores a message consumed by the runChatTurn
 	// watcher that hasn't yet been processed by the main Run loop.
 	pendingSteering string
+
+	// asyncMu guards asyncPending, the queue of terminal results for
+	// tool calls that returned before their work completed (async
+	// run_command). The loop drains them into history before the next
+	// model call; if the turn already ended, OnAsyncReady is invoked so
+	// the TUI can resume the finished turn with the fresh result.
+	asyncMu      sync.Mutex
+	asyncPending []asyncToolResult
+	inTurn       atomic.Bool
+	// OnAsyncReady, when non-nil, is called (on a fresh goroutine) when
+	// an async tool result arrives while no turn is running. The TUI uses
+	// it to resume a finished turn once a pending command completes.
+	OnAsyncReady func()
 }
 
 const defaultMaxToolSteps = 8
+
+// asyncToolResult is the terminal result of a tool call that returned
+// before its work completed (async run_command). It is queued and fed
+// back into the loop as a tool-role message before the next model call.
+type asyncToolResult struct {
+	toolName string
+	res      tools.Result
+	err      error
+}
+
+// enqueueAsync queues a terminal async tool result. It is the callback
+// handed to tools via ExecEnv.AsyncResult; it must never block.
+func (r *Runner) enqueueAsync(toolName string, res tools.Result, err error) {
+	r.asyncMu.Lock()
+	r.asyncPending = append(r.asyncPending, asyncToolResult{toolName, res, err})
+	r.asyncMu.Unlock()
+	if !r.inTurn.Load() && r.OnAsyncReady != nil {
+		go r.OnAsyncReady()
+	}
+}
+
+// drainAsync returns and clears the queued async tool results.
+func (r *Runner) drainAsync() []asyncToolResult {
+	r.asyncMu.Lock()
+	defer r.asyncMu.Unlock()
+	out := r.asyncPending
+	r.asyncPending = nil
+	return out
+}
 
 type thoughtParser struct {
 	buf        string
@@ -343,6 +386,8 @@ func thinkMode(state *session.State) string {
 }
 
 func (r *Runner) Run(ctx context.Context, history []client.Message, prompt string, agentCfg agent.Config, model string, enabledTools []string, onEvent func(Event)) ([]client.Message, error) {
+	r.inTurn.Store(true)
+	defer r.inTurn.Store(false)
 	if r.Observer == nil {
 		return r.run(ctx, history, prompt, agentCfg, model, enabledTools, onEvent)
 	}
@@ -469,6 +514,25 @@ budget:
 
 		// 1. The model generates its response for the current turn
 		history = r.drainBackgroundNotices(history)
+		if pending := r.drainAsync(); len(pending) > 0 {
+			for _, p := range pending {
+				content := p.res.Content
+				if p.err != nil {
+					content = fmt.Sprintf("tool %s failed: %v", p.toolName, p.err)
+					if onEvent != nil {
+						onEvent(Event{Type: EventError, ToolName: p.toolName, Text: content})
+					}
+				}
+				history = append(history, client.Message{
+					Role:     "tool",
+					ToolName: p.toolName,
+					Content:  content,
+				})
+				if onEvent != nil && p.err == nil {
+					onEvent(Event{Type: EventToolResult, ToolName: p.toolName, Text: p.res.Preview})
+				}
+			}
+		}
 		if r.LiveEnabledTools != nil {
 			defs = r.Registry.Definitions(r.LiveEnabledTools())
 			offered = make(map[string]bool, len(defs))
@@ -918,6 +982,7 @@ func (r *Runner) ExecEnv() tools.ExecEnv {
 		Sink: r.HighlightSink, CommandSink: r.CLICommandSink,
 		SessionState: r.SessionState, PersistSession: r.PersistSession,
 		BackgroundJobMu: &r.BackgroundJobMu, NotifyBackgroundJob: r.NotifyBackgroundJob,
+		AsyncResult: r.enqueueAsync,
 		SyncSession: r.SyncSession,
 		Prompter:    r.Prompter, Sudo: r.Sudo, Workspaces: r.Workspaces}
 }
