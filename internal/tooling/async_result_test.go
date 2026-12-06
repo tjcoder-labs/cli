@@ -162,7 +162,7 @@ func (failingTool) Execute(context.Context, json.RawMessage, tools.ExecEnv) (too
 	return tools.Result{Content: "partial output before failure"}, errors.New("command failed: exit status 1")
 }
 
-func TestToolFailureKeepsOutputInHistory(t *testing.T) {
+func TestToolFailureHistoryMatchesMain(t *testing.T) {
 	provider := &scriptedProvider{responses: []client.Message{
 		{Role: "assistant", ToolCalls: []client.ToolCall{{Function: client.ToolFunctionCall{Name: "fail_tool", Arguments: json.RawMessage(`{}`)}}}},
 		{Role: "assistant", Content: "saw it"},
@@ -174,10 +174,11 @@ func TestToolFailureKeepsOutputInHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := "tool fail_tool failed: command failed: exit status 1"
 	for _, m := range out {
 		if m.Role == "tool" {
-			if !strings.Contains(m.Content, "exit status 1") || !strings.Contains(m.Content, "partial output before failure") {
-				t.Fatalf("tool message = %q", m.Content)
+			if m.Content != want {
+				t.Fatalf("inline tool failure history = %q, want main format %q", m.Content, want)
 			}
 			return
 		}

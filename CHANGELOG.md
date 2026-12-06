@@ -6,11 +6,11 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 
 ## 0.9.302 — 2026-12-06
 
-**run_command answers fast commands at once and promotes slow ones in place.** run_command now waits briefly for a command: quick ones return their output, exit code and duration in the same call, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.
+**run_command answers fast commands at once and promotes slow ones in place.** run_command now waits briefly for a command: quick ones return their output in the same call, in the same format as before, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.
 
 ### Added
 
-- run_command takes wait_ms (default 1500): a command that finishes in time returns its output, exit code and duration inline. (`/tools`)
+- run_command takes wait_ms (default 1500): a command that finishes in time returns its output inline, in the same format as the previous synchronous run_command. (`/tools`)
   A command still running when the window closes is promoted to a background job in place: the same process keeps running, output so far is carried into the job log and returned with the job id, and nothing is re-run. wait_ms=0 or background=true returns a job id immediately. Builds on TJ's async-run-command branch: its result queue, resume hook and tests were reused.
 - A promoted command's final result is fed back into the conversation, and a finished turn continues with it automatically.
   The result arrives as a system message before the next model call. If no turn is running, a continuation turn starts without re-sending your last message. A result that lands during a turn's final reply still resumes once the turn ends. Over the MCP tunnel the caller polls background_job instead, and the TUI agent is not woken.
@@ -19,8 +19,8 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 
 - timeout_seconds bounds the whole run of a foreground command, even after promotion, and the timeout kills the command's whole process group.
   Only background=true jobs keep the one-hour minimum. Cancelling a turn while a command is still in its wait window kills it as before; once promoted it runs until it exits or its timeout.
-- Failed tool calls keep their output next to the error, in the conversation and in MCP replies.
-  A failing command's stdout and stderr now reach the model instead of only "tool run_command failed: exit status N".
+- A promoted run_command's final result keeps the command's output next to the error, including exit code and duration.
+  Inline (non-promoted) results, including MCP replies and the tool message for a command that finished in the wait window, keep the previous synchronous format: combined output only, and a failing command is reported as "command failed: ..." with that output on the Result, the same way CombinedOutput did. Promoted jobs may add a status footer when they later finish.
 
 ### Fixed
 
@@ -287,7 +287,7 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 
 ### Added
 
-- The interactive tunnel banner shows unique consumer connections, the tool call in flight (for example → run_command) and reconnecting… while the relay redials.
+- The interactive tunnel banner shows unique consumer connections, the tool call in flight (for example → run_command) and reconnecting... while the relay redials.
   Connections are counted by opaque server-assigned IDs; caller IP and user agent never reach the CLI. Consumers idle for five minutes drop off the count.
 - /mcp now completes as you type with the same argument palette as /add: Tab inserts the highlighted option and Shift+Tab cycles.
   Suggestions cover list, status, add, remove, tunnel and tunnel stop, plus configured server names for remove. /mcp rm is accepted as an alias for /mcp remove.
@@ -594,7 +594,7 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 ### Changed
 
 - manage_model rejects model names not served by the provider instead of switching to a non-existent model.
-- manage_model enumerates ergo's full unified catalog (tiers plus xai/, ollama/, google/, …) when validating a model.
+- manage_model enumerates ergo's full unified catalog (tiers plus xai/, ollama/, google/, ...) when validating a model.
 
 ## 0.9.232 — 2026-11-01
 

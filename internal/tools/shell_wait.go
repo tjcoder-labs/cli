@@ -17,8 +17,9 @@ import (
 // run_command wait-then-promote.
 //
 // A foreground run_command starts the process, waits up to wait_ms for it
-// to finish and, if it did, returns its output, exit code and duration in
-// the same call. If it is still running when the window closes, the SAME
+// to finish and, if it did, returns the same output and error as the old
+// synchronous CombinedOutput path (no extra footer). If it is still
+// running when the window closes, the SAME
 // process is promoted to a background job: the output buffered so far is
 // written to the job log, later output keeps streaming there, and the call
 // returns the partial output plus the job id. Nothing is re-run. The job
@@ -57,13 +58,19 @@ func (o *liveOutput) Write(p []byte) (int, error) {
 	defer o.mu.Unlock()
 	if o.file != nil {
 		_, _ = o.file.Write(p) // a full disk must not kill the command
+		// After promotion the job log holds the full stream; the
+		// in-memory copy is only a snapshot, so it may cap.
+		o.buf = append(o.buf, p...)
+		if len(o.buf) > liveOutputCap {
+			keep := liveOutputCap / 2
+			o.buf = append([]byte(nil), o.buf[len(o.buf)-keep:]...)
+			o.droppedFront = true
+		}
+		return len(p), nil
 	}
+	// Before promotion, keep everything so an inline finish is
+	// byte-for-byte truncateOutput of the full combined output.
 	o.buf = append(o.buf, p...)
-	if len(o.buf) > liveOutputCap {
-		keep := liveOutputCap / 2
-		o.buf = append([]byte(nil), o.buf[len(o.buf)-keep:]...)
-		o.droppedFront = true
-	}
 	return len(p), nil
 }
 
@@ -189,9 +196,20 @@ func (lc *liveCommand) failure() error {
 	return nil
 }
 
-// finishedResult is the inline result of a command that finished inside
-// the wait window: its output (kept on failure, like the sync path) plus
-// exit code and duration.
+// inlineResult is the result of a command that finished without being
+// promoted. Content and error match main's CombinedOutput path: truncated
+// output only (no exit-code footer), and "command failed: %w" wrapping
+// the process error, including a timeout or cancel kill.
+func (lc *liveCommand) inlineResult(note string) (Result, error) {
+	text := withSudoNote(note, lc.out.String())
+	if lc.waitErr != nil {
+		return Result{Content: text, Preview: preview(text)}, fmt.Errorf("command failed: %w", lc.waitErr)
+	}
+	return Result{Content: text, Preview: preview(text)}, nil
+}
+
+// finishedResult is the final result of a promoted job: output plus a
+// status footer (exit code or timeout, and duration).
 func (lc *liveCommand) finishedResult(note string) (Result, error) {
 	text := lc.out.String()
 	if text != "" && !strings.HasSuffix(text, "\n") {
@@ -252,7 +270,7 @@ func canPromote(env ExecEnv) bool {
 func runForeground(ctx context.Context, env ExecEnv, command, cwd, dir, shellCmd string, timeout, wait time.Duration, extraEnv []string, detach bool, note string) (Result, error) {
 	lc, err := startLiveCommand(shellCmd, dir, timeout, extraEnv, detach)
 	if err != nil {
-		return Result{}, fmt.Errorf("command failed: start: %w", err)
+		return Result{}, fmt.Errorf("command failed: %w", err)
 	}
 	if !canPromote(env) {
 		wait = -1
@@ -265,13 +283,13 @@ func runForeground(ctx context.Context, env ExecEnv, command, cwd, dir, shellCmd
 	}
 	select {
 	case <-lc.done:
-		return lc.finishedResult(note)
+		return lc.inlineResult(note)
 	case <-ctx.Done():
-		// Cancelled before promotion: same as the old synchronous path,
-		// the command dies with the call.
+		// Cancelled before promotion: same as the old CombinedOutput
+		// path, the command dies with the call and the error is the
+		// process error (typically "command failed: signal: killed").
 		lc.kill()
-		res, _ := lc.finishedResult(note)
-		return res, fmt.Errorf("command cancelled: %w", ctx.Err())
+		return lc.inlineResult(note)
 	case <-window:
 	}
 	res, promoted, perr := promoteLiveCommand(env, lc, command, cwd)
@@ -282,15 +300,14 @@ func runForeground(ctx context.Context, env ExecEnv, command, cwd, dir, shellCmd
 	// keep waiting synchronously rather than abandoning the process.
 	select {
 	case <-lc.done:
-		res, err := lc.finishedResult(note)
+		res, err := lc.inlineResult(note)
 		if perr != nil {
 			res.Content += "\n[not promoted to a background job: " + perr.Error() + "]"
 		}
 		return res, err
 	case <-ctx.Done():
 		lc.kill()
-		res, _ := lc.finishedResult(note)
-		return res, fmt.Errorf("command cancelled: %w", ctx.Err())
+		return lc.inlineResult(note)
 	}
 }
 

@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -69,8 +71,8 @@ func TestRunCommandFastReturnsInlineWithoutJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
-	if !strings.Contains(res.Content, "inline-hello") || !strings.Contains(res.Content, "[exit code 0 · ") {
-		t.Fatalf("inline result missing output/exit code: %q", res.Content)
+	if res.Content != "inline-hello\n" {
+		t.Fatalf("inline result = %q, want exact CombinedOutput of echo", res.Content)
 	}
 	if strings.Contains(res.Content, "job-") || len(jobs(env)) != 0 {
 		t.Fatalf("fast command must not become a job: %q", res.Content)
@@ -83,6 +85,79 @@ func TestRunCommandFastReturnsInlineWithoutJob(t *testing.T) {
 	case got := <-ch:
 		t.Fatalf("inline command must not post an async result: %+v", got)
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// TestRunCommandInlineMatchesMainSyncFormat is the contract: a command
+// that finishes inside wait_ms returns the same content and error as
+// main's synchronous CombinedOutput path, for success and failure.
+func TestRunCommandInlineMatchesMainSyncFormat(t *testing.T) {
+	dir := t.TempDir()
+	env, _ := waitHarness(t)
+
+	cases := []struct {
+		name    string
+		command string
+	}{
+		{"success", "echo inline-hello"},
+		{"success no output", "true"},
+		{"failure stdout and stderr", "echo oops-out; echo oops-err >&2; exit 3"},
+		{"failure no output", "exit 7"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantRes, wantErr := mainSyncCombined(t, tc.command, dir, 20*time.Second, context.Background())
+			res, err, _ := runCmd(t, env, `{"command":`+strconv.Quote(tc.command)+`,"cwd":`+strconv.Quote(dir)+`}`)
+			assertInlineMatchesMain(t, res, err, wantRes, wantErr)
+		})
+	}
+
+	// Headless (no session, never promotes) must match too.
+	t.Run("headless success and failure", func(t *testing.T) {
+		headless := ExecEnv{WorkspaceRoot: dir}
+		for _, command := range []string{"echo headless-ok", "echo bad-out; exit 2"} {
+			wantRes, wantErr := mainSyncCombined(t, command, dir, 20*time.Second, context.Background())
+			res, err, _ := runCmd(t, headless, `{"command":`+strconv.Quote(command)+`,"cwd":`+strconv.Quote(dir)+`}`)
+			assertInlineMatchesMain(t, res, err, wantRes, wantErr)
+		}
+	})
+}
+
+// mainSyncCombined is main's run_command CombinedOutput path: truncated
+// output, and "command failed: %w" on any process error.
+func mainSyncCombined(t *testing.T, command, dir string, timeout time.Duration, ctx context.Context) (Result, error) {
+	t.Helper()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "bash", "-lc", command)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	text := truncateOutput(string(out))
+	res := Result{Content: text, Preview: preview(text)}
+	if err != nil {
+		return res, fmt.Errorf("command failed: %w", err)
+	}
+	return res, nil
+}
+
+func assertInlineMatchesMain(t *testing.T, gotRes Result, gotErr error, wantRes Result, wantErr error) {
+	t.Helper()
+	if gotRes.Content != wantRes.Content {
+		t.Fatalf("content %q, want %q (main sync format)", gotRes.Content, wantRes.Content)
+	}
+	if gotRes.Preview != wantRes.Preview {
+		t.Fatalf("preview %q, want %q", gotRes.Preview, wantRes.Preview)
+	}
+	switch {
+	case wantErr == nil && gotErr != nil:
+		t.Fatalf("unexpected error: %v", gotErr)
+	case wantErr != nil && gotErr == nil:
+		t.Fatalf("expected error %v, got nil", wantErr)
+	case wantErr != nil && gotErr.Error() != wantErr.Error():
+		t.Fatalf("error %q, want %q", gotErr.Error(), wantErr.Error())
 	}
 }
 
@@ -178,8 +253,12 @@ func TestRunCommandSyncTimeoutWithoutJobTracking(t *testing.T) {
 	if elapsed > 6*time.Second {
 		t.Fatalf("timeout not honored: %v", elapsed)
 	}
-	if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(res.Content, "started") {
+	// Same error as main's CombinedOutput+CommandContext path.
+	if err == nil || !strings.Contains(err.Error(), "command failed:") || !strings.Contains(res.Content, "started") {
 		t.Fatalf("err=%v content=%q", err, res.Content)
+	}
+	if strings.Contains(res.Content, "[timed out") || strings.Contains(res.Content, "[exit code") {
+		t.Fatalf("inline timeout must not add a status footer: %q", res.Content)
 	}
 }
 
@@ -189,8 +268,11 @@ func TestRunCommandCancelBeforePromotionKills(t *testing.T) {
 	time.AfterFunc(200*time.Millisecond, cancel)
 	start := time.Now()
 	_, err := (runCommandTool{}).Execute(ctx, json.RawMessage(`{"command":"sleep 30","wait_ms":10000}`), env)
-	if err == nil || !strings.Contains(err.Error(), "cancelled") || time.Since(start) > 5*time.Second {
+	if err == nil || !strings.Contains(err.Error(), "command failed:") || time.Since(start) > 5*time.Second {
 		t.Fatalf("cancel: err=%v after %v", err, time.Since(start))
+	}
+	if strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("inline cancel must use the process error, not a custom cancelled wrapper: %v", err)
 	}
 	if len(jobs(env)) != 0 {
 		t.Fatal("a cancelled command must not be promoted")
@@ -203,13 +285,11 @@ func TestRunCommandFailedOutputPreserved(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("err = %v", err)
 	}
-	for _, want := range []string{"oops-out", "oops-err", "[exit code 3 · "} {
-		if !strings.Contains(res.Content, want) {
-			t.Fatalf("failed inline result missing %q: %q", want, res.Content)
-		}
+	if res.Content != "oops-out\noops-err\n" {
+		t.Fatalf("failed inline content = %q, want CombinedOutput of stdout+stderr", res.Content)
 	}
-	if text := FailureText("run_command", res, err); !strings.Contains(text, "oops-err") || !strings.HasPrefix(text, "tool run_command failed: ") {
-		t.Fatalf("FailureText dropped output: %q", text)
+	if strings.Contains(res.Content, "[exit code") {
+		t.Fatalf("inline failure must not add a status footer: %q", res.Content)
 	}
 	// Promoted failure keeps its output too.
 	if _, err, _ := runCmd(t, env, `{"command":"sleep 0.5; echo late-bad >&2; exit 4","wait_ms":50}`); err != nil {

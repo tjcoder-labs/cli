@@ -6,11 +6,11 @@
       "version": "0.9.302",
       "date": "2026-12-06",
       "title": "run_command answers fast commands at once and promotes slow ones in place",
-      "summary": "run_command now waits briefly for a command: quick ones return their output, exit code and duration in the same call, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.",
+      "summary": "run_command now waits briefly for a command: quick ones return their output in the same call, in the same format as before, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.",
       "changes": {
         "added": [
           {
-            "text": "run_command takes wait_ms (default 1500): a command that finishes in time returns its output, exit code and duration inline.",
+            "text": "run_command takes wait_ms (default 1500): a command that finishes in time returns its output inline, in the same format as the previous synchronous run_command.",
             "details": "A command still running when the window closes is promoted to a background job in place: the same process keeps running, output so far is carried into the job log and returned with the job id, and nothing is re-run. wait_ms=0 or background=true returns a job id immediately. Builds on TJ's async-run-command branch: its result queue, resume hook and tests were reused.",
             "commands": [
               "/tools"
@@ -27,8 +27,8 @@
             "details": "Only background=true jobs keep the one-hour minimum. Cancelling a turn while a command is still in its wait window kills it as before; once promoted it runs until it exits or its timeout."
           },
           {
-            "text": "Failed tool calls keep their output next to the error, in the conversation and in MCP replies.",
-            "details": "A failing command's stdout and stderr now reach the model instead of only \"tool run_command failed: exit status N\"."
+            "text": "A promoted run_command's final result keeps the command's output next to the error, including exit code and duration.",
+            "details": "Inline (non-promoted) results, including MCP replies and the tool message for a command that finished in the wait window, keep the previous synchronous format: combined output only, and a failing command is reported as \"command failed: ...\" with that output on the Result, the same way CombinedOutput did. Promoted jobs may add a status footer when they later finish."
           }
         ],
         "fixed": [
@@ -460,7 +460,7 @@
       "changes": {
         "added": [
           {
-            "text": "The interactive tunnel banner shows unique consumer connections, the tool call in flight (for example \u2192 run_command) and reconnecting\u2026 while the relay redials.",
+            "text": "The interactive tunnel banner shows unique consumer connections, the tool call in flight (for example \u2192 run_command) and reconnecting... while the relay redials.",
             "details": "Connections are counted by opaque server-assigned IDs; caller IP and user agent never reach the CLI. Consumers idle for five minutes drop off the count."
           },
           {
@@ -954,7 +954,7 @@
             "highlight": true
           },
           {
-            "text": "manage_model enumerates ergo's full unified catalog (tiers plus xai/, ollama/, google/, \u2026) when validating a model."
+            "text": "manage_model enumerates ergo's full unified catalog (tiers plus xai/, ollama/, google/, ...) when validating a model."
           }
         ]
       }

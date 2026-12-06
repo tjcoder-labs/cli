@@ -28,6 +28,7 @@ func (p *lockedProvider) Chat(_ context.Context, req client.ChatRequest, _ func(
 func (p *lockedProvider) ListModels(context.Context) ([]client.ModelInfo, error) { return nil, nil }
 func (p *lockedProvider) ContextWindow(context.Context, string) (int, error)     { return 8192, nil }
 func (p *lockedProvider) BaseURL() string                                        { return "http://localhost:11434" }
+
 // count is the number of requests that carried the async result (the
 // app may make unrelated startup calls, e.g. the session recap).
 func (p *lockedProvider) count() int {
@@ -58,8 +59,8 @@ func TestMCPTunnelRunCommandReturnsOutputInline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
-	if !strings.Contains(res.Content, "tahoe-ok") || !strings.Contains(res.Content, "[exit code 0 · ") || strings.Contains(res.Content, "job-") {
-		t.Fatalf("MCP run_command must return output inline: %q", res.Content)
+	if res.Content != "tahoe-ok\n" || strings.Contains(res.Content, "job-") {
+		t.Fatalf("MCP run_command must return CombinedOutput inline: %q", res.Content)
 	}
 
 	res, err = registry.Execute(ctx, "run_command", json.RawMessage(`{"command":"sleep 0.5; echo tahoe-late","wait_ms":50}`), tools.ExecEnv{})

@@ -650,12 +650,10 @@ budget:
 				if onEvent != nil {
 					onEvent(Event{Type: EventError, ToolName: call.Function.Name, Text: errText})
 				}
-				// Keep the tool's output (e.g. a failing command's
-				// stderr) next to the error, not just the error.
 				history = append(history, client.Message{
 					Role:     "tool",
 					ToolName: call.Function.Name,
-					Content:  tools.FailureText(call.Function.Name, result, err),
+					Content:  errText,
 				})
 				continue
 			}
