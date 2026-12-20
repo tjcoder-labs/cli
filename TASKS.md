@@ -1,0 +1,49 @@
+# Tasks
+
+Open, tracked work items for Coder CLI. Each entry: status, problem, proposal, acceptance. Remove or mark done when shipped.
+
+## Flag to show full tool calls in the MCP tunnel activity log
+
+Status: done (2026-12-20) · Area: `coder mcp tunnel` · Requested by TJ, 2026-12-20
+
+Shipped as `coder mcp tunnel --show-commands` / `CODER_MCP_SHOW_COMMANDS=1`
+(`mcpArgumentDetail`, `mcpRevealText` in `cmd/coder/mcp_printer.go`; tests in
+`mcp_printer_test.go`). Not done: a `/mcp tunnel` toggle in the TUI, which shows no
+per-call arguments today.
+
+### Problem
+
+The host terminal's tunnel activity log hides what consumers actually run.
+`mcpArgumentSummary` in `cmd/coder/mcp_printer.go` prints only the program name
+for `run_command` (`git (arguments hidden)`) and `[hidden]` for any command
+whose executable isn't on a short allowlist. Other arguments are
+summarised or `[hidden]` too. That keeps secrets out of the scrollback, but the
+owner can't see what a connected agent is doing on their machine.
+
+### Proposal
+
+- Add `--show-commands` to `coder mcp tunnel` (and an equivalent for
+  `/mcp tunnel`, e.g. `/mcp tunnel verbose on|off`, or a config key such as
+  `mcp_tunnel.show_commands`). Also honour an env var,
+  `CODER_MCP_SHOW_COMMANDS=1`, for scripts and services.
+- When on: print the full `command` (and `cwd`) for `run_command`, and the
+  path and other plain-value arguments for the other tools.
+- Keep redacting even when it is on: arguments whose key looks sensitive
+  (`mcpSensitiveKey`), long token-like strings (`mcpLongSecret`), and
+  `Authorization`/`Bearer` values inside commands (e.g. `curl -H`). Replace
+  just the secret part with `[redacted]` instead of hiding the whole command.
+- Keep the current behaviour as the default, and print one warning line at
+  startup when it is on ("full commands will be shown in this terminal and
+  its scrollback").
+- Bodies (`write_file` content, `edit_file` text, `resend` html) stay
+  summarised by size even when it is on.
+
+### Acceptance
+
+- Off by default; output unchanged.
+- With the flag on: `run_command {"command":"git status -sb"}` logs
+  `git status -sb`; `curl -H "Authorization: Bearer abc…" https://x` logs
+  with the token replaced by `[redacted]`.
+- Tests in `cmd/coder/mcp_printer_test.go` cover both modes and the
+  redaction cases; `mcpUsage` and the README "MCP tunnels" section document
+  the flag.

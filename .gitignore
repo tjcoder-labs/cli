@@ -31,3 +31,5 @@ PLAN.md
 
 # Local scratch/debug artifacts
 .scratch/
+
+.DS_Store

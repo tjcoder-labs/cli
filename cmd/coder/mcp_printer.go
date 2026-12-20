@@ -29,6 +29,11 @@ type mcpToolPrinter struct {
 	cwd       string
 	lastName  string
 	lastStamp string
+	// showCommands prints full commands and plain argument values instead of
+	// the summary (coder mcp tunnel --show-commands or
+	// CODER_MCP_SHOW_COMMANDS=1). Secret-looking values are still redacted
+	// and bodies are still reduced to their size.
+	showCommands bool
 }
 
 func (p *mcpToolPrinter) clock() time.Time {
@@ -59,7 +64,11 @@ func (p *mcpToolPrinter) line(mark, name, text string, start bool) {
 
 func (p *mcpToolPrinter) started(name string, args json.RawMessage) func(tools.Result, error) {
 	begin := p.clock()
-	p.line("→", name, mcpArgumentSummary(args), true)
+	summary := mcpArgumentSummary(args)
+	if p.showCommands {
+		summary = mcpArgumentDetail(args)
+	}
+	p.line("→", name, summary, true)
 	return func(result tools.Result, err error) {
 		elapsed := p.clock().Sub(begin).Round(time.Millisecond)
 		if elapsed < 0 {
@@ -194,4 +203,115 @@ func mcpErrorSummary(err error) string {
 		return "command failed"
 	}
 	return "tool error (details withheld)"
+}
+
+// mcpShowCommandsEnv reports whether CODER_MCP_SHOW_COMMANDS asks for full
+// commands in the tunnel activity log.
+func mcpShowCommandsEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODER_MCP_SHOW_COMMANDS"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// mcpBodyKeys are arguments that carry file contents or message bodies; even
+// with --show-commands they are reduced to their size.
+var mcpBodyKeys = map[string]bool{
+	"content": true, "contents": true, "text": true, "body": true, "html": true,
+	"old_text": true, "new_text": true, "old_string": true, "new_string": true,
+	"patch": true, "diff": true, "data": true, "code": true, "input": true,
+}
+
+const mcpDetailMaxValue = 300
+
+// mcpArgumentDetail is the --show-commands form of mcpArgumentSummary: full
+// commands, paths and plain values, with secrets still redacted.
+func mcpArgumentDetail(raw json.RawMessage) string {
+	var args map[string]any
+	if json.Unmarshal(raw, &args) != nil {
+		return "arguments hidden"
+	}
+	if len(args) == 0 {
+		return "no arguments"
+	}
+	keys := make([]string, 0, len(args))
+	for key := range args {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for i, key := range keys {
+		if i == 12 {
+			parts = append(parts, fmt.Sprintf("%d more arguments", len(keys)-i))
+			break
+		}
+		label := mcpSafeName(key)
+		var value string
+		switch v := args[key].(type) {
+		case string:
+			switch {
+			case mcpSensitiveKey(key):
+				value = "[redacted]"
+			case mcpBodyKeys[strings.ToLower(key)]:
+				value = fmt.Sprintf("[%d chars]", len([]rune(v)))
+			default:
+				value = mcpRevealText(v)
+			}
+		case float64:
+			value = fmt.Sprintf("%g", v)
+		case bool:
+			value = fmt.Sprintf("%t", v)
+		case nil:
+			value = "null"
+		case []any:
+			value = fmt.Sprintf("[%d items]", len(v))
+		default:
+			value = "[object]"
+		}
+		parts = append(parts, label+"="+value)
+	}
+	return strings.Join(parts, " · ")
+}
+
+var (
+	mcpAuthHeader   = regexp.MustCompile(`(?i)\b(authorization\s*[:=]\s*(?:bearer|basic|token)?\s*|bearer\s+|basic\s+)("[^"]*"|'[^']*'|[^\s"']+)`)
+	mcpSecretAssign = regexp.MustCompile(`(?i)\b((?:[a-z0-9]+[_-])*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?|cookie)s?["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&"',;]+)`)
+	mcpSecretFlag   = regexp.MustCompile(`(?i)(--?(?:password|passwd|pass|token|secret|api-?key|access-key|private-key)(?:\s+|=))("[^"]*"|'[^']*'|\S+)`)
+	mcpUserPassFlag = regexp.MustCompile(`((?:^|\s)(?:-u|--user)(?:\s+|=))("?[^\s:"]+):("[^"]*"|\S+)`)
+	mcpURLUserinfo  = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@`)
+)
+
+// mcpRevealText makes a value safe to print: terminal control and format
+// characters (escape sequences, bidi overrides) are removed, newlines shown
+// as ⏎, credentials redacted in place, and long values cut.
+func mcpRevealText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			b.WriteString(" ⏎ ")
+		case r == '\t':
+			b.WriteByte(' ')
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	out = mcpURLUserinfo.ReplaceAllString(out, "${1}[redacted]@")
+	out = mcpAuthHeader.ReplaceAllString(out, "${1}[redacted]")
+	out = mcpSecretFlag.ReplaceAllString(out, "${1}[redacted]")
+	out = mcpUserPassFlag.ReplaceAllString(out, "${1}${2}:[redacted]")
+	out = mcpSecretAssign.ReplaceAllString(out, "${1}[redacted]")
+	out = mcpLongSecret.ReplaceAllStringFunc(out, func(m string) string {
+		if m == "[redacted]" {
+			return m
+		}
+		return "[redacted]"
+	})
+	if r := []rune(out); len(r) > mcpDetailMaxValue {
+		out = string(r[:mcpDetailMaxValue]) + "…"
+	}
+	return out
 }

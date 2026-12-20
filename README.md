@@ -378,7 +378,10 @@ MIT — see [LICENSE](./LICENSE).
 After `/login` in interactive `coder`, run `coder mcp tunnel --workspace-root DIR`
 in a terminal for a public, ephemeral secret capability URL. Bare `coder mcp`
 shows usage on a terminal; `coder mcp --stdio` (or piped stdin/stdout) stays local.
-Standalone tunnels deny sudo.
+Standalone tunnels deny sudo. Their activity log shows only a summary of each
+tool call; add `--show-commands` (or set `CODER_MCP_SHOW_COMMANDS=1`) to see full
+commands and argument values. Secret-looking values are still redacted and file
+bodies are shown by size only.
 
 Inside the TUI, `/mcp tunnel` exposes that live session's tool registry and
 workspace through the same relay. A full-width bar above the chat input shows

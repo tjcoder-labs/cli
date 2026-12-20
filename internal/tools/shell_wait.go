@@ -41,7 +41,58 @@ const (
 	// pipeWaitDelay bounds how long Wait keeps reading after the process
 	// exits (or is killed) when a grandchild still holds the output pipe.
 	pipeWaitDelay = 2 * time.Second
+	// deadlineMargin is how long before the caller's context deadline a
+	// still-running command is promoted, so the promotion result (and, over
+	// the MCP relay, its reply POST) still reaches the caller in time.
+	deadlineMargin = 5 * time.Second
 )
+
+type defaultWaitKey struct{}
+
+// WithDefaultWait sets run_command's wait window for calls on ctx that give
+// no wait_ms. MCP hosts use it: their callers cannot receive a promoted
+// job's final result, so they should wait for the inline result.
+func WithDefaultWait(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, defaultWaitKey{}, d)
+}
+
+// HasDefaultWait reports whether ctx carries wait window d (for tests of
+// hosts that set it).
+func HasDefaultWait(ctx context.Context, d time.Duration) bool {
+	v, ok := ctx.Value(defaultWaitKey{}).(time.Duration)
+	return ok && v == d
+}
+
+// defaultWaitFrom is the wait window for a call without wait_ms.
+func defaultWaitFrom(ctx context.Context) time.Duration {
+	if ctx != nil {
+		if d, ok := ctx.Value(defaultWaitKey{}).(time.Duration); ok && d >= 0 {
+			return d
+		}
+	}
+	return time.Duration(defaultWaitMS) * time.Millisecond
+}
+
+// capWaitToDeadline keeps the wait window inside the caller's deadline:
+// a command still running near the deadline is promoted (and keeps
+// running) instead of being killed with the call and losing its result.
+func capWaitToDeadline(ctx context.Context, wait time.Duration) time.Duration {
+	if wait < 0 || ctx == nil {
+		return wait
+	}
+	dl, ok := ctx.Deadline()
+	if !ok {
+		return wait
+	}
+	limit := time.Until(dl) - deadlineMargin
+	if limit < 0 {
+		limit = 0
+	}
+	if wait > limit {
+		return limit
+	}
+	return wait
+}
 
 // liveOutput is the combined stdout/stderr sink of a running command. It
 // is safe for concurrent use: exec's copy goroutine writes while the tool
@@ -275,6 +326,7 @@ func runForeground(ctx context.Context, env ExecEnv, command, cwd, dir, shellCmd
 	if !canPromote(env) {
 		wait = -1
 	}
+	wait = capWaitToDeadline(ctx, wait)
 	var window <-chan time.Time
 	if wait >= 0 {
 		t := time.NewTimer(wait)

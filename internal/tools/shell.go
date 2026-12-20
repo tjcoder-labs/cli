@@ -74,12 +74,12 @@ func (runCommandTool) Definition() client.ToolDefinition {
 		Type: "function",
 		Function: client.FunctionDefinition{
 			Name:        "run_command",
-			Description: "Run a shell command inside the workspace and read its result. The call waits up to wait_ms (default 1500) for the command: if it finishes in time you get its output exactly as a synchronous run (stdout and stderr combined; a non-zero exit is reported as an error, with that output). If it is still running, the same process (not a re-run) is promoted to a background job and the call returns the output so far plus a job id; use background_job with that id to read status and output, and in an interactive session the final result (output, exit code and duration) is also delivered to the conversation when it finishes. timeout_seconds (default 20, max 1800) bounds the whole run, including after promotion; the process is killed when it expires. Set background=true (or wait_ms=0) to get a job id immediately for long-running or parallel work. stdin is not attached (reads get EOF); set use_pty=true for programs that need a terminal (runs synchronously). For background work, set check_after_seconds to be notified of progress. Output may be truncated at about 50 KB (marked ...[truncated]...). Do not use this for output the user should follow live (dev servers, tail -f, test watchers); use ui_control canvas watch mode (command + optional interval_seconds) for that, and stop the watch when done.",
+			Description: "Run a shell command inside the workspace and read its result. The call waits up to wait_ms (default 1500; 90000 for MCP callers) for the command: if it finishes in time you get its output exactly as a synchronous run (stdout and stderr combined; a non-zero exit is reported as an error, with that output). If it is still running (or the call is about to reach its own deadline), the same process (not a re-run) is promoted to a background job and the call returns the output so far plus a job id; use background_job with that id to read status and output. For the coder agent itself the final result (output, exit code and duration) is also delivered to its conversation when it finishes; MCP callers must poll background_job. timeout_seconds (default 20, max 1800) bounds the whole run, including after promotion; the process is killed when it expires. Set background=true (or wait_ms=0) to get a job id immediately for long-running or parallel work. stdin is not attached (reads get EOF); set use_pty=true for programs that need a terminal (runs synchronously). For background work, set check_after_seconds to be notified of progress. Output may be truncated at about 50 KB (marked ...[truncated]...). Do not use this for output the user should follow live (dev servers, tail -f, test watchers); use ui_control canvas watch mode (command + optional interval_seconds) for that, and stop the watch when done.",
 			Parameters: objectSchema([]string{"command"}, map[string]any{
 				"command":             stringProp("Shell command to execute."),
 				"cwd":                 stringProp("Optional working directory."),
 				"timeout_seconds":     numberProp("Optional timeout in seconds for the whole run, including after promotion to a job. Default 20, max 1800. background=true jobs get at least 1 hour."),
-				"wait_ms":             numberProp("Milliseconds to wait for the command before promoting it to a background job. Default 1500, max 300000. 0 returns a job id immediately (like background=true)."),
+				"wait_ms":             numberProp("Milliseconds to wait for the command before promoting it to a background job. Default 1500 (90000 for MCP callers), max 300000, and never past the call's own deadline. 0 returns a job id immediately (like background=true)."),
 				"background":          boolProp("If true, start the command in the background and return immediately with a job id. For interactive scans, prefer a command's native timeout and set timeout_seconds slightly higher."),
 				"check_after_seconds": numberProp("Background jobs only: seconds to wait before a progress update is injected into the conversation so you can see status without a blocking check. Omit to only be notified when the job finishes."),
 				"use_pty":             boolProp("If true, run the command in a pseudo-terminal (PTY), synchronously until it exits or times out (no promotion). This is required for tools that detect if they are running in a real terminal, like bluetoothctl."),
@@ -161,7 +161,7 @@ func (t runCommandTool) Execute(ctx context.Context, raw json.RawMessage, env Ex
 	// to a background job. Sudo (its grant ticket closes when this call
 	// returns) and PTY commands stay synchronous below.
 	if !args.UsePty && sudoGrantEnv == nil {
-		wait := time.Duration(defaultWaitMS) * time.Millisecond
+		wait := defaultWaitFrom(ctx)
 		if args.WaitMS != nil {
 			ms := *args.WaitMS
 			if ms < 0 {
@@ -251,6 +251,13 @@ func persistBackgroundJobUpdate(env ExecEnv) error {
 		// The callback has already handed the canonical snapshot to the UI.
 		return nil
 	}
+	if env.SyncSession != nil {
+		// Hosts that order saves themselves (the standalone MCP server)
+		// get a deferred save instead of a direct write from this
+		// goroutine, which could race a tool call mutating the state.
+		env.SyncSession()
+		return nil
+	}
 	return env.PersistSession()
 }
 
@@ -260,7 +267,12 @@ func notifyBackgroundJob(env ExecEnv, msg string) {
 		return
 	}
 	// Standalone MCP/headless callers have no live UI callback. Keep the
-	// notice in their shared session for a subsequent turn.
+	// notice in their shared session for a subsequent turn. This runs on a
+	// job's own goroutine, so guard the append like the job records.
+	if env.BackgroundJobMu != nil {
+		env.BackgroundJobMu.Lock()
+		defer env.BackgroundJobMu.Unlock()
+	}
 	env.SessionState.History = append(env.SessionState.History, client.Message{
 		Role: "system", ToolName: "background_job", Content: msg,
 	})

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/tjcoder-labs/cli/internal/client"
 	"github.com/tjcoder-labs/cli/internal/tools"
@@ -33,8 +34,50 @@ type Server struct {
 	// It is opt-in: stdio and interactive hosts leave it nil. The returned
 	// callback sees the final result (including persistence errors).
 	OnToolCall func(string, json.RawMessage) func(tools.Result, error)
-	mu         sync.Mutex // session state and tools have the same sequential semantics as TUI
+	// mu orders tool calls. Lifecycle methods (initialize, ping, tools/list)
+	// never take it. Concurrent-safe tools (concurrentTools) share a read
+	// lock so one slow run_command no longer queues every other call behind
+	// it; any other tool, which may mutate session state, takes the write
+	// lock and persists afterwards. Holding a single mutex for every method
+	// used to stall the whole tunnel behind one command (and, with 8 relay
+	// slots queued, made the relay drop and redial a healthy stream).
+	mu sync.RWMutex
 }
+
+// MCPDefaultWait is run_command's wait window for MCP callers that give no
+// wait_ms. An MCP consumer cannot receive a promoted job's final result, so
+// it should get the inline result whenever the command finishes in time
+// (the pre-0.9.302 behaviour), not a job id after 1.5s that it must poll.
+// The tool still promotes before the caller's deadline (see the shell tool).
+const MCPDefaultWait = 90 * time.Second
+
+// concurrentTools may run in parallel with each other. They either only
+// read, or guard the session state they touch with ExecEnv.BackgroundJobMu.
+// Unknown tools default to exclusive.
+var concurrentTools = map[string]bool{
+	"read_file": true, "list_directory": true, "search_code": true,
+	"git_status": true, "git_log": true, "highlight_code": true,
+	"inspect_project": true, "fetch": true, "background_job": true,
+	"run_command": true, "run_test": true, "interaction_log": true,
+	"list_available_models": true,
+}
+
+// persistAsync saves session state on its own goroutine once no tool call
+// holds the lock. It is the standalone server's ExecEnv.SyncSession: tools
+// call it from inside a call (promotion) or from a job's completion
+// goroutine, so it must never block or take the lock on the caller's
+// goroutine (a write lock under a read lock would deadlock).
+func (s *Server) persistAsync() {
+	if s.Env.PersistSession == nil {
+		return
+	}
+	go func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		_ = s.Env.PersistSession()
+	}()
+}
+
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
@@ -83,11 +126,6 @@ func (s *Server) Handle(ctx context.Context, data []byte) []byte {
 	if err := ctx.Err(); err != nil {
 		return reply(r.ID, nil, -32603, "session ended")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return reply(r.ID, nil, -32603, "session ended")
-	}
 	switch r.Method {
 	case "initialize":
 		return reply(r.ID, map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "coder", "version": s.Version}}, 0, "")
@@ -126,23 +164,47 @@ func (s *Server) Handle(ctx context.Context, data []byte) []byte {
 		if !found {
 			return reply(r.ID, nil, -32602, "unknown tool")
 		}
+		concurrent := concurrentTools[p.Name]
+		if concurrent {
+			s.mu.RLock()
+		} else {
+			s.mu.Lock()
+		}
+		if err := ctx.Err(); err != nil {
+			if concurrent {
+				s.mu.RUnlock()
+			} else {
+				s.mu.Unlock()
+			}
+			return reply(r.ID, nil, -32603, "session ended")
+		}
 		var finished func(tools.Result, error)
 		if s.OnToolCall != nil {
 			finished = s.OnToolCall(p.Name, p.Arguments)
 		}
-		result, err := s.Registry.Execute(ctx, p.Name, p.Arguments, s.Env)
-		// The model runner persists after a turn; an MCP call is one tool turn.
-		if s.Env.PersistSession != nil {
+		result, err := s.Registry.Execute(tools.WithDefaultWait(ctx, MCPDefaultWait), p.Name, p.Arguments, s.Env)
+		// An exclusive call may have changed session state: persist it now,
+		// still under the write lock. Concurrent tools persist what they
+		// change themselves (job records), so a read-only call no longer
+		// rewrites the whole session file.
+		if !concurrent && s.Env.PersistSession != nil {
 			if saveErr := s.Env.PersistSession(); saveErr != nil && err == nil {
 				err = fmt.Errorf("persist session: %w", saveErr)
 			}
+		}
+		if concurrent {
+			s.mu.RUnlock()
+		} else {
+			s.mu.Unlock()
 		}
 		if finished != nil {
 			finished(result, err)
 		}
 		text := result.Content
 		if err != nil {
-			text = fmt.Sprintf("tool %s failed: %v", p.Name, err)
+			// Keep the tool's own output (a failing command's stdout and
+			// stderr), as the model runner does.
+			text = tools.FailureText(p.Name, result, err)
 		}
 		return reply(r.ID, map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": err != nil}, 0, "")
 	default:

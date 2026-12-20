@@ -355,14 +355,22 @@ type App struct {
 	lastInteractionAt         string   // completed assistant turn; UI goroutine only
 	idleQueue                 []func() // slash work deferred until the turn settles (whenIdle)
 	ctxUsage                  client.ContextUsage
-	refSet                    map[string]struct{}
-	refOrder                  []string
-	spinIdx                   int
-	spinStop                  chan struct{}
-	assistantState            string
-	assistantStamp            string
-	inputPlaceholder          string
-	inputPlaceholderActive    bool
+	// gitBranch caches the workspace branch for the context bar. Reading
+	// it must never fork a subprocess on the keystroke path (gitBranchName
+	// used to run `git rev-parse` on every SetChangedFunc → refreshContextBar,
+	// which lagged typing badly on Intel macOS). The value is computed once
+	// asynchronously, then refreshed when stale (gitBranchTTL).
+	gitBranch              string
+	gitBranchAt            time.Time
+	gitBranchBusy          bool
+	refSet                 map[string]struct{}
+	refOrder               []string
+	spinIdx                int
+	spinStop               chan struct{}
+	assistantState         string
+	assistantStamp         string
+	inputPlaceholder       string
+	inputPlaceholderActive bool
 
 	header          *tview.TextView
 	transcript      *tview.TextView
@@ -1874,19 +1882,52 @@ func (a *App) renderMultiLineHint() string {
 // "" when it can't be determined (not a repo, git missing, detached HEAD).
 // It's used to annotate the context bar's cwd with e.g. "[feat/capture]".
 func (a *App) gitBranchName() string {
+	// Serve the cache; refresh in the background once it is stale (a
+	// non-empty name must still be refreshed, or a branch switch would
+	// never show up).
+	if !a.gitBranchAt.IsZero() && time.Since(a.gitBranchAt) < gitBranchTTL {
+		return a.gitBranch
+	}
+	a.refreshGitBranchAsync()
+	return a.gitBranch
+}
+
+// gitBranchTTL is how long a cached branch name stays fresh before
+// gitBranchName triggers an async refresh. Long enough that a burst of
+// keystrokes never forks a process, short enough that a branch switch
+// is picked up within a few seconds.
+const gitBranchTTL = 5 * time.Second
+
+// refreshGitBranchAsync runs `git rev-parse` on a background goroutine
+// (at most one at a time) and updates the cached branch name. It is
+// deliberately off the UI goroutine: the subprocess fork is the expensive
+// part on Intel macOS, and it must never sit in the keystroke path.
+func (a *App) refreshGitBranchAsync() {
+	if a.gitBranchBusy {
+		return
+	}
 	root := a.workspaceRoot
 	if root == "" {
-		return ""
+		return
 	}
-	out, err := exec.Command("git", "-C", root, "rev-parse", "--abbrev-ref", "HEAD").Output()
-	if err != nil {
-		return ""
-	}
-	name := strings.TrimSpace(string(out))
-	if name == "" || name == "HEAD" {
-		return ""
-	}
-	return name
+	a.gitBranchBusy = true
+	go func() {
+		name := ""
+		if out, err := exec.Command("git", "-C", root, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
+			name = strings.TrimSpace(string(out))
+			if name == "HEAD" {
+				name = ""
+			}
+		}
+		a.postUI(func() {
+			a.gitBranchBusy = false
+			a.gitBranchAt = time.Now()
+			if name != a.gitBranch {
+				a.gitBranch = name
+				a.refreshContextBar()
+			}
+		})
+	}()
 }
 
 func (a *App) renderMetaBar() string {

@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,35 @@ type Publication struct {
 	RelayToken string `json:"relayToken"`
 }
 
+// hostInfo is what the relay reports about this host so the owner can tell
+// tunnels apart in the dashboard (mcp.tjcoder.com): host name, the workspace
+// folder the tunnel exposes, OS and CLI version. It never contains secrets.
+// CODER_MCP_HIDE_HOST=1 (or true) sends nothing.
+func (r *Relay) hostInfo() map[string]any {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODER_MCP_HIDE_HOST"))) {
+	case "1", "true", "yes":
+		return map[string]any{}
+	}
+	h := map[string]string{"os": runtime.GOOS, "client": "coder"}
+	if name, err := os.Hostname(); err == nil && name != "" {
+		h["hostname"] = name
+	}
+	if r.Server != nil {
+		if r.Server.Env.WorkspaceRoot != "" {
+			h["cwd"] = r.Server.Env.WorkspaceRoot
+		}
+		if r.Server.Version != "" {
+			h["clientVersion"] = r.Server.Version
+		}
+	}
+	if h["cwd"] == "" {
+		if wd, err := os.Getwd(); err == nil {
+			h["cwd"] = wd
+		}
+	}
+	return map[string]any{"host": h}
+}
+
 // Relay opens one outbound HTTPS SSE stream; results and heartbeats go back via
 // bounded POSTs. No local network listener or inbound firewall access is needed.
 type Relay struct {
@@ -36,13 +67,17 @@ type Relay struct {
 	// carry the capability URL, relay token or caller identity, only the
 	// server-assigned opaque consumer id.
 	Events func(RelayEvent)
+
+	httpOnce sync.Once
+	http     *http.Client
 }
 
 type RelayEventKind int
 
 const (
 	// RelayReconnecting: the stream dropped; the same URL stays valid while the
-	// relay dials back in (server grace is 10 minutes within the 1h maximum).
+	// relay dials back in, for as long as the server's outage grace allows
+	// (30 minutes by default; longer on paid and unlimited plans).
 	RelayReconnecting RelayEventKind = iota
 	// RelayReconnected: the same session is attached again.
 	RelayReconnected
@@ -63,7 +98,24 @@ var (
 	relayStreamIdle     = 35 * time.Second // server keepalive is every 10s
 	relayBackoffBase    = time.Second
 	relayBackoffMax     = 30 * time.Second
+	// relayConnectTimeout bounds one /connect attempt until the server's
+	// response headers arrive (the stream idle timer only starts after
+	// that). Without it a connect queued on a connection that died during
+	// sleep or a network change waited forever, and the tunnel only came
+	// back after the process was restarted.
+	relayConnectTimeout = 30 * time.Second
+	// relayHandlerTimeout bounds one tool call. It stays under the server's
+	// 120s pending timeout so the reply can still land; tools such as
+	// run_command promote to a job before it rather than being killed.
+	relayHandlerTimeout = 110 * time.Second
+	// relayReplyTimeout bounds the reply POST on its own context, so a call
+	// that used its whole handler budget can still deliver its result.
+	relayReplyTimeout = 15 * time.Second
 )
+
+// relayBusyReply answers a request that arrives while every local slot is
+// taken. The server substitutes the caller's JSON-RPC id.
+var relayBusyReply = json.RawMessage(`{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"host busy: too many calls in flight; retry shortly"}}`)
 
 var opaqueConsumer = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
@@ -88,13 +140,41 @@ func (r *Relay) emit(ev RelayEvent) {
 }
 
 func (r *Relay) client() *http.Client {
-	c := &http.Client{}
-	if r.Client != nil {
-		*c = *r.Client
+	r.httpOnce.Do(func() {
+		c := &http.Client{}
+		if r.Client != nil {
+			*c = *r.Client
+		} else {
+			c.Transport = newRelayTransport()
+		}
+		// Credentials must never follow redirects to a different service (or downgrade).
+		c.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+		r.http = c
+	})
+	return r.http
+}
+
+// newRelayTransport is the relay's own transport, never the process-wide
+// default. Over HTTPS the stream, heartbeats and replies share one HTTP/2
+// connection; after sleep or a network change that connection can be dead
+// with no error. Health-check pings detect that within ~25s and close it, so
+// the next attempt dials fresh instead of queueing behind the dead one.
+func newRelayTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ForceAttemptHTTP2 = true
+	t.ResponseHeaderTimeout = relayConnectTimeout
+	t.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout:  15 * time.Second,
+		PingTimeout:      10 * time.Second,
+		WriteByteTimeout: 15 * time.Second,
 	}
-	// Credentials must never follow redirects to a different service (or downgrade).
-	c.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	return c
+	return t
+}
+
+// dropIdleConns closes pooled connections before a redial, so a retry never
+// reuses a connection that went stale while we were offline.
+func (r *Relay) dropIdleConns() {
+	r.client().CloseIdleConnections()
 }
 func (r *Relay) request(ctx context.Context, method, path, token string, body any) (*http.Response, error) {
 	var reader io.Reader
@@ -155,7 +235,7 @@ func (r *Relay) runCreate(ctx context.Context, announce func(Publication)) error
 		return fmt.Errorf("sign in with /login in interactive coder before starting an MCP tunnel")
 	}
 	createCtx, stop := context.WithTimeout(ctx, 15*time.Second)
-	resp, e := r.request(createCtx, "POST", "/cli/mcp/sessions", r.Key, map[string]any{})
+	resp, e := r.request(createCtx, "POST", "/cli/mcp/sessions", r.Key, r.hostInfo())
 	if e != nil {
 		stop()
 		return e
@@ -189,12 +269,17 @@ func (r *Relay) runSession(ctx context.Context, p Publication, announce func(Pub
 			v.Body.Close()
 		}
 	}()
-	expiry, _ := time.Parse(time.RFC3339, p.ExpiresAt)
+	// The relay decides when a session ends (401): plans and unlimited
+	// grants can extend a session past the expiry it was created with, so
+	// the CLI no longer gives up on its own copy of that time.
 
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	// Heartbeats run for the session's whole life, independent of the stream,
 	// so the lease is renewed while reconnecting. Only 401 ends the session.
+	// Sent with every heartbeat, so a reattached tunnel (and one opened by an
+	// older CLI) shows current details after the first beat.
+	host := r.hostInfo()
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
@@ -206,7 +291,7 @@ func (r *Relay) runSession(ctx context.Context, p Publication, announce func(Pub
 				return
 			case <-tick.C:
 				c, stop := context.WithTimeout(runCtx, 10*time.Second)
-				v, err := r.request(c, "POST", path+"/heartbeat", p.RelayToken, map[string]any{})
+				v, err := r.request(c, "POST", path+"/heartbeat", p.RelayToken, host)
 				stop()
 				if err == nil {
 					v.Body.Close()
@@ -239,10 +324,8 @@ func (r *Relay) runSession(ctx context.Context, p Publication, announce func(Pub
 			gone = true
 			return errSessionGone
 		}
-		if !expiry.IsZero() && !time.Now().Before(expiry) {
-			return fmt.Errorf("tunnel reached its one-hour maximum; start a new tunnel for a new link")
-		}
 		attempt++
+		r.dropIdleConns()
 		r.emit(RelayEvent{Kind: RelayReconnecting, Attempt: attempt, Err: err})
 		select {
 		case <-runCtx.Done():
@@ -265,7 +348,11 @@ func (r *Relay) runSession(ctx context.Context, p Publication, announce func(Pub
 func (r *Relay) serve(ctx context.Context, path, token string, slots chan struct{}, wg *sync.WaitGroup, connected func()) error {
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// Bound the wait for response headers; the idle timer below covers the
+	// stream once it is open.
+	headers := time.AfterFunc(relayConnectTimeout, cancel)
 	resp, e := r.request(streamCtx, "GET", path+"/connect", token, nil)
+	headers.Stop()
 	if e != nil {
 		return e
 	}
@@ -289,31 +376,49 @@ func (r *Relay) serve(ctx context.Context, path, token string, slots chan struct
 			Body       json.RawMessage `json:"body"`
 		}
 		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &msg) != nil || msg.RequestID == "" || strings.ContainsAny(msg.RequestID, "/\\?#%") {
-			return fmt.Errorf("invalid relay message")
+			// Skip it: tearing the stream down would make the server fail
+			// every other in-flight request on reconnect.
+			continue
 		}
 		if opaqueConsumer.MatchString(msg.ConsumerID) {
 			r.emit(RelayEvent{Kind: RelayConsumer, ConsumerID: msg.ConsumerID})
 		}
+		// Never block the reader. A blocked reader stops seeing the
+		// server's keepalives, the idle timer then kills a healthy stream,
+		// and the server fails everything pending. When every slot is in
+		// use, answer "busy" at once instead.
 		select {
 		case slots <- struct{}{}:
-		case <-streamCtx.Done():
-			return fmt.Errorf("relay stream ended")
+		default:
+			wg.Add(1)
+			go func(id string) {
+				defer wg.Done()
+				r.reply(ctx, path, token, id, relayBusyReply)
+			}(msg.RequestID)
+			continue
 		}
 		wg.Add(1)
 		go func(id string, body json.RawMessage) {
 			defer wg.Done()
 			defer func() { <-slots }()
-			c, stop := context.WithTimeout(ctx, 115*time.Second)
-			defer stop()
+			c, stop := context.WithTimeout(ctx, relayHandlerTimeout)
 			b := r.Server.Handle(c, body)
+			stop()
 			if b == nil {
 				b = json.RawMessage(`{}`)
 			}
-			v, err := r.request(c, "POST", path+"/responses/"+id, token, json.RawMessage(b))
-			if err == nil {
-				v.Body.Close()
-			}
+			r.reply(ctx, path, token, id, b)
 		}(msg.RequestID, msg.Body)
 	}
 	return fmt.Errorf("relay stream ended")
+}
+
+// reply POSTs one result on its own short context derived from the session
+// (not the handler's), so a call that ran up to its budget still answers.
+func (r *Relay) reply(ctx context.Context, path, token, id string, body json.RawMessage) {
+	c, stop := context.WithTimeout(ctx, relayReplyTimeout)
+	defer stop()
+	if v, err := r.request(c, "POST", path+"/responses/"+id, token, body); err == nil {
+		v.Body.Close()
+	}
 }

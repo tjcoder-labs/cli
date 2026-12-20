@@ -4,6 +4,40 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.304 — 2026-12-18
+
+**MCP tunnel stays responsive, and --save really persists.** Tunnel calls no longer queue behind one slow command, the relay no longer drops a healthy stream when busy, long calls still deliver their reply, and a saved tunnel survives exit so a later run reattaches to the same URL.
+
+### Fixed
+
+- MCP tunnel calls no longer queue behind one slow tool call.
+  mcpserver.Server held one mutex for every request, including ping and tools/list, so a long run_command (or a sudo call awaiting approval) stalled the whole tunnel. Lifecycle methods now take no lock, read-only and job-guarded tools (run_command, read_file, search_code, background_job, …) share a read lock, and only state-changing tools run exclusively.
+- The relay no longer drops a healthy stream when every slot is busy.
+  With 8 calls in flight the stream reader blocked, stopped seeing keepalives, hit its 35s idle timeout and redialled, and the server then failed every pending request. The reader now never blocks: a request beyond the 8 slots gets an immediate 'host busy' error, and a malformed message is skipped instead of tearing the stream down.
+- Long MCP calls still deliver their result.
+  The reply POST shared the handler's 115s context, so a call that used its budget could not answer. Replies now use their own 15s context, the handler budget is 110s (under the relay's 120s), and run_command promotes a still-running command to a job 5s before the caller's deadline instead of being killed with the call.
+- Over MCP, run_command waits for the inline result (up to 90s) instead of promoting after 1.5s.
+  MCP callers cannot receive a promoted job's final result, so promotion after 1.5s forced extra background_job round trips through the tunnel. MCP calls default to a 90s wait window (still capped by the call's deadline); the tool description now says MCP callers must poll.
+- A failed MCP tool call returns the command's output, not only the error.
+  Handle replaced the result with 'tool X failed: …'; it now uses tools.FailureText like the model runner.
+- Standalone tunnels no longer rewrite the whole session file after every call, and job completion no longer races it.
+  Only state-changing tools persist after a call. Promoted and background jobs' completion saves are deferred until no call holds the lock, and notices and snapshots are taken under the job mutex.
+- `coder mcp tunnel --save` now actually keeps the tunnel across exits.
+  Exit always DELETEd the session and wiped the saved entry, so a later run could never reattach. With --save, a signal now detaches without revoking (reattach within the relay's ~10 minute grace); without --save, exit revokes and clears as before. A saved session that is no longer valid falls back to a new tunnel with a clearly announced NEW URL, in the TUI as well.
+- The standalone tunnel no longer clobbers or wipes config.json.
+  It wrote back a config snapshot read at startup, undoing changes made meanwhile, and after a parse failure overwrote the file with defaults. It now re-reads and changes only the mcp_tunnel key, and never rewrites a config it could not parse.
+- The context bar now picks up git branch switches.
+  The cached branch name was never refreshed once non-empty; it is now refreshed in the background after a few seconds.
+
+## 0.9.303 — 2026-12-14
+
+**Typing is instant again: no git fork per keystroke.** The context bar's git-branch annotation used to run `git rev-parse` as a subprocess on every keystroke, which lagged typing badly on Intel macOS. The branch is now cached and refreshed asynchronously in the background.
+
+### Fixed
+
+- Typing no longer lags on Intel macOS: the context bar's git-branch annotation is cached instead of forking `git rev-parse` on every keystroke.
+  gitBranchName used to run a git subprocess on every SetChangedFunc → refreshContextBar, one fork per keypress. The branch name is now cached and refreshed at most once every few seconds on a background goroutine, so the keystroke path never spawns a process.
+
 ## 0.9.302 — 2026-12-06
 
 **run_command answers fast commands at once and promotes slow ones in place.** run_command now waits briefly for a command: quick ones return their output in the same call, in the same format as before, including over the MCP tunnel, and slow ones become a background job without being restarted. Builds on TJ's async-run-command work.

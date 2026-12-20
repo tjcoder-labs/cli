@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -28,7 +31,8 @@ func mcpCommand(args []string) error {
 	flags.Usage = func() { fmt.Fprintln(flags.Output(), mcpUsage); flags.PrintDefaults() }
 	stdio := flags.Bool("stdio", false, "serve newline-delimited JSON-RPC only (no public relay)")
 	root := flags.String("workspace-root", mustCWD(), "workspace exposed to the consuming agent")
-	save := flags.Bool("save", false, "persist the RelayToken after the tunnel is established so a later run can reattach")
+	showCommands := flags.Bool("show-commands", false, "print full commands and argument values in the activity log (secret-looking values still redacted); also CODER_MCP_SHOW_COMMANDS=1")
+	save := flags.Bool("save", false, "persist the RelayToken and detach (not revoke) on exit, so a later --save run reattaches to the same URL")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return nil
@@ -71,7 +75,10 @@ func mcpCommand(args []string) error {
 		return fmt.Errorf("sign in with /login in interactive coder before starting an MCP tunnel")
 	}
 	// Operator-only activity goes to terminal stderr, never the MCP stream.
-	printer := &mcpToolPrinter{cwd: server.Env.WorkspaceRoot, env: cliEnv{stderr: os.Stderr, color: colorEnabled(os.Stderr)}}
+	printer := &mcpToolPrinter{cwd: server.Env.WorkspaceRoot, env: cliEnv{stderr: os.Stderr, color: colorEnabled(os.Stderr)}, showCommands: *showCommands || mcpShowCommandsEnv()}
+	if printer.showCommands {
+		fmt.Fprintln(os.Stderr, "Showing full commands in this activity log (secret-looking values redacted). They stay in this terminal's scrollback.")
+	}
 	server.OnToolCall = printer.started
 	// Foreground invocation is explicit delegation of this toolset, not a sandbox.
 	fmt.Fprintf(os.Stderr, "Tunneling %d local tools in %s. Anyone holding the secret URL can use them until exit/expiry. Sudo remains denied. Ctrl-C revokes.\n", len(server.Registry.Names()), abs)
@@ -100,44 +107,165 @@ func mcpCommand(args []string) error {
 	}
 
 	cfgPath := filepath.Join(abs, ".ergo-cli-go", "config.json")
-	var cfg tui.AppConfig
-	if data, err := os.ReadFile(cfgPath); err == nil {
-		_ = json.Unmarshal(data, &cfg)
+	saved, cfgErr := loadSavedTunnel(cfgPath)
+	if cfgErr != nil {
+		// Never rewrite a config we could not parse: that would wipe it.
+		fmt.Fprintf(os.Stderr, "Cannot read %s (%v); saved tunnels are disabled for this run.\n", cfgPath, cfgErr)
+		saved = nil
+	}
+
+	// With --save, a signal (Ctrl-C, closed terminal, SIGTERM) detaches
+	// without revoking, so a later run can reattach with the same URL
+	// within the relay's reconnect grace. Without --save, exit revokes the
+	// link and clears any saved credentials, as before. Previously the
+	// process always DELETEd the session and wiped the saved entry on
+	// exit, so --save could never be reattached.
+	var kept atomic.Bool // a saved entry for the live session is on disk
+	tunnelCtx, cancelTunnel := context.WithCancelCause(context.Background())
+	defer cancelTunnel(nil)
+	go func() {
+		<-ctx.Done()
+		if *save && kept.Load() {
+			cancelTunnel(mcpserver.ErrLeaveOpen)
+			return
+		}
+		cancelTunnel(nil)
+	}()
+	announce := func(p mcpserver.Publication) {
+		printPublication(os.Stderr, p)
+		if !*save || cfgErr != nil {
+			return
+		}
+		if err := writeSavedTunnel(cfgPath, savedFromPublication(p)); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to save MCP tunnel (%v); it will be revoked on exit.\n", err)
+			return
+		}
+		kept.Store(true)
+		fmt.Fprintln(os.Stderr, "MCP tunnel saved. Ctrl-C detaches and keeps this URL; rerun with --save within about 10 minutes to reattach. Run without --save to revoke it on exit.")
 	}
 
 	var runErr error
-	if saved := cfg.MCPTunnel; saved != nil && saved.SessionID != "" && saved.RelayToken != "" {
-		if exp, err := time.Parse(time.RFC3339, saved.ExpiresAt); err == nil && time.Now().Before(exp) {
-			pub := mcpserver.Publication{ID: saved.SessionID, RelayToken: saved.RelayToken, URL: saved.URL, ExpiresAt: saved.ExpiresAt}
-			fmt.Fprintln(os.Stderr, "Attempting to reattach to saved MCP tunnel…")
-			runErr = relay.RunWithPublication(ctx, pub, func(p mcpserver.Publication) {
-				printPublication(os.Stderr, p)
-				if *save {
-					persistTunnel(cfgPath, &cfg, p)
-				}
-			})
-			if runErr != nil && (stringsContains(runErr.Error(), "tunnel session ended") || stringsContains(runErr.Error(), "401")) {
-				cfg.MCPTunnel = nil
-				persistConfig(cfgPath, &cfg)
-				fmt.Fprintln(os.Stderr, "Saved tunnel no longer valid; cleared.")
+	reattached := false
+	if pub, ok := reusableSavedTunnel(saved, time.Now()); ok {
+		reattached = true
+		fmt.Fprintln(os.Stderr, "Attempting to reattach to saved MCP tunnel…")
+		runErr = relay.RunWithPublication(tunnelCtx, pub, announce)
+		if runErr != nil && tunnelCtx.Err() == nil && (stringsContains(runErr.Error(), "tunnel session ended") || stringsContains(runErr.Error(), "401")) {
+			kept.Store(false)
+			if cfgErr == nil {
+				_ = writeSavedTunnel(cfgPath, nil)
 			}
-		} else {
-			// Expired or unparseable saved entry: drop it so the create fallback runs.
-			cfg.MCPTunnel = nil
+			fmt.Fprintln(os.Stderr, "Saved tunnel is no longer valid (revoked, or not reattached within the relay grace); cleared. Opening a new tunnel with a NEW URL.")
+			reattached, runErr = false, nil
+		}
+	} else if saved != nil && cfgErr == nil {
+		// Expired or incomplete entry: drop it so the create path runs.
+		_ = writeSavedTunnel(cfgPath, nil)
+	}
+	if !reattached && runErr == nil && tunnelCtx.Err() == nil {
+		runErr = relay.Run(tunnelCtx, announce)
+	}
+	if errors.Is(context.Cause(tunnelCtx), mcpserver.ErrLeaveOpen) {
+		fmt.Fprintln(os.Stderr, "MCP tunnel detached; its saved URL stays valid until the relay grace or its expiry ends.")
+		return runErr
+	}
+	// Revoked (or never saved): make sure no stale credentials remain.
+	if cfgErr == nil {
+		if err := writeSavedTunnel(cfgPath, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to clear saved MCP tunnel: %v\n", err)
 		}
 	}
-	if runErr == nil && cfg.MCPTunnel == nil {
-		runErr = relay.Run(ctx, func(p mcpserver.Publication) {
-			printPublication(os.Stderr, p)
-			if *save {
-				persistTunnel(cfgPath, &cfg, p)
-			}
-		})
-	}
-	// Always clear on exit so ending the process kills the tunnel.
-	cfg.MCPTunnel = nil
-	persistConfig(cfgPath, &cfg)
 	return runErr
+}
+
+func savedFromPublication(p mcpserver.Publication) *tui.SavedMCPTunnel {
+	return &tui.SavedMCPTunnel{
+		SessionID:  p.ID,
+		RelayToken: p.RelayToken,
+		URL:        p.URL,
+		ExpiresAt:  p.ExpiresAt,
+		SavedAt:    time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// reusableSavedTunnel mirrors the TUI's check: complete and not expired.
+func reusableSavedTunnel(s *tui.SavedMCPTunnel, now time.Time) (mcpserver.Publication, bool) {
+	if s == nil || s.SessionID == "" || s.RelayToken == "" {
+		return mcpserver.Publication{}, false
+	}
+	exp, err := time.Parse(time.RFC3339, s.ExpiresAt)
+	if err != nil || !now.Before(exp) {
+		return mcpserver.Publication{}, false
+	}
+	return mcpserver.Publication{ID: s.SessionID, RelayToken: s.RelayToken, URL: s.URL, ExpiresAt: s.ExpiresAt}, true
+}
+
+// loadSavedTunnel reads only the mcp_tunnel entry. A missing file is not
+// an error; an unparseable one is (so it is never overwritten).
+func loadSavedTunnel(path string) (*tui.SavedMCPTunnel, error) {
+	raw, err := readConfigMap(path)
+	if err != nil || raw["mcp_tunnel"] == nil {
+		return nil, err
+	}
+	var s tui.SavedMCPTunnel
+	if err := json.Unmarshal(raw["mcp_tunnel"], &s); err != nil {
+		return nil, nil // a malformed entry is simply not reusable
+	}
+	return &s, nil
+}
+
+func readConfigMap(path string) (map[string]json.RawMessage, error) {
+	raw := map[string]json.RawMessage{}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return raw, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return raw, nil
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// writeSavedTunnel sets (or, with nil, removes) the mcp_tunnel entry by
+// re-reading the file and changing only that key, so settings another
+// coder process wrote in the meantime are kept. It used to write back a
+// snapshot read at startup, undoing any config change made while the
+// tunnel ran (and, after a failed parse, wiping the file).
+func writeSavedTunnel(path string, s *tui.SavedMCPTunnel) error {
+	raw, err := readConfigMap(path)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		if _, ok := raw["mcp_tunnel"]; !ok {
+			return nil
+		}
+		delete(raw, "mcp_tunnel")
+	} else {
+		b, err := json.Marshal(s)
+		if err != nil {
+			return err
+		}
+		raw["mcp_tunnel"] = b
+	}
+	data, err := json.MarshalIndent(raw, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func printPublication(w *os.File, p mcpserver.Publication) {
@@ -146,29 +274,6 @@ func printPublication(w *os.File, p mcpserver.Publication) {
 		expiry = t.Local().Format("2006-01-02 15:04:05 MST")
 	}
 	fmt.Fprintf(w, "MCP URL: %s\nExpires: %s\nKeep this URL private; it alone grants tool access.\n", p.URL, expiry)
-}
-
-func persistTunnel(path string, cfg *tui.AppConfig, p mcpserver.Publication) {
-	cfg.MCPTunnel = &tui.SavedMCPTunnel{
-		SessionID:  p.ID,
-		RelayToken: p.RelayToken,
-		URL:        p.URL,
-		ExpiresAt:  p.ExpiresAt,
-		SavedAt:    time.Now().UTC().Format(time.RFC3339),
-	}
-	persistConfig(path, cfg)
-	fmt.Fprintln(os.Stderr, "MCP tunnel saved for later reattach.")
-}
-
-func persistConfig(path string, cfg *tui.AppConfig) {
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(tmp, data, 0o600)
-	_ = os.Rename(tmp, path)
 }
 
 func stringsContains(s, sub string) bool {
@@ -184,7 +289,7 @@ func contains(s, sub string) bool {
 	return false
 }
 
-const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] (public secret URL; /login required; sudo denied)\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken so a later run can reattach. Ending the process always clears it.\nPublic tunnels print themed, secret-safe tool activity to stderr; NO_COLOR disables ANSI."
+const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] (public secret URL; /login required; sudo denied)\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's ~10 minute grace and the link's expiry). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
 
 func mcpLocalMode(tunnel, stdio, stdinTTY, stdoutTTY bool) (bool, error) {
 	if tunnel && stdio {

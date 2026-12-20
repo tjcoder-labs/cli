@@ -26,7 +26,20 @@ func NewLocalServer(abs, key, version string) (*Server, error) {
 	track.Register(tracking.NewMemoryTracker())
 	track.Register(tracking.NewReminderTracker(abs))
 	registry.RegisterTool(tools.ManageItemsBridge{Impl: tools.NewManageItems(track, &state)})
-	env := tools.ExecEnv{WorkspaceRoot: abs, Provider: provider, SessionState: &state, PersistSession: func() error { return session.Save(abs, state) }, Workspaces: workspace.NewSet(abs), BackgroundJobMu: &sync.Mutex{}}
+	// Concurrent tools and promoted jobs' completion goroutines touch
+	// state.BackgroundJobs and state.History under jobMu, so the snapshot
+	// is taken under it too. No caller holds jobMu while persisting.
+	jobMu := &sync.Mutex{}
+	persist := func() error {
+		jobMu.Lock()
+		defer jobMu.Unlock()
+		return session.Save(abs, state)
+	}
+	env := tools.ExecEnv{WorkspaceRoot: abs, Provider: provider, SessionState: &state, PersistSession: persist, Workspaces: workspace.NewSet(abs), BackgroundJobMu: jobMu}
 	server := &Server{Registry: registry, Env: env, Version: version}
+	// Out-of-band saves (job promotion and completion) are deferred until
+	// no call holds the server lock, so they never race an exclusive tool
+	// that is mutating state.
+	server.Env.SyncSession = server.persistAsync
 	return server, nil
 }

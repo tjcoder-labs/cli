@@ -161,14 +161,23 @@ func (a *App) handleMCPTunnel(args []string) {
 	} else if haveSaved {
 		a.appendActivity("Attempting to reattach to saved MCP tunnel…")
 		run = func(ctx context.Context, announce func(mcpserver.Publication)) error {
-			err := relay.RunWithPublication(ctx, savedPub, func(p mcpserver.Publication) {
+			wrapped := func(p mcpserver.Publication) {
 				tunnel.publication = p
 				announce(p)
-			})
-			if errorsIsSessionGone(err) {
-				a.postUI(func() { a.clearMCPTunnel() })
 			}
-			return err
+			err := relay.RunWithPublication(ctx, savedPub, wrapped)
+			if !errorsIsSessionGone(err) || ctx.Err() != nil {
+				return err
+			}
+			// The saved session is gone (revoked, expired, or the TUI was
+			// closed longer than the relay's reconnect grace). Clear it and
+			// open a fresh tunnel instead of leaving none running; the user
+			// is told the link changed, so nothing is minted silently.
+			a.postUI(func() {
+				a.clearMCPTunnel()
+				a.appendActivity("Saved MCP tunnel is no longer valid (revoked, expired, or not reattached within the relay's ~10 minute grace). Opening a new tunnel with a NEW link; run /mcp tunnel save again to keep it.")
+			})
+			return relay.Run(ctx, wrapped)
 		}
 	} else {
 		a.appendActivity("Opening MCP tunnel for this interactive workspace. Anyone holding its secret link can call tools; sudo uses your existing TUI approval gate, not unattended root.")

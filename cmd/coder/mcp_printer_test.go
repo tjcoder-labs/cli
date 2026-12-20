@@ -210,3 +210,55 @@ func TestMCPPrinterNonTTYHasNoANSI(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestMCPPrinterShowCommandsPrintsFullCommands(t *testing.T) {
+	var out bytes.Buffer
+	p := &mcpToolPrinter{env: cliEnv{stderr: &out}, showCommands: true}
+	p.started("run_command", json.RawMessage(`{"command":"git status -sb","cwd":"/Users/tj/Projects/cli","timeout_seconds":20}`))(tools.Result{}, nil)
+	p.started("read_file", json.RawMessage(`{"path":"internal/mcpserver/relay.go","start_line":10}`))(tools.Result{}, nil)
+	got := out.String()
+	for _, want := range []string{"command=git status -sb", "cwd=/Users/tj/Projects/cli", "timeout_seconds=20", "path=internal/mcpserver/relay.go", "start_line=10"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "arguments hidden") {
+		t.Errorf("still summarised: %q", got)
+	}
+}
+
+func TestMCPPrinterShowCommandsStillRedactsSecrets(t *testing.T) {
+	const capability = "https://api.tjcoder.com/mcp/hosts/abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	const secret = "hunter2-not-long"
+	var out bytes.Buffer
+	p := &mcpToolPrinter{env: cliEnv{stderr: &out}, showCommands: true}
+	raw, _ := json.Marshal(map[string]any{
+		"command": "curl -H 'Authorization: Bearer " + secret + "' -u admin:" + secret + "@x " + capability +
+			" && mysql --password=" + secret + " && TOKEN=" + secret + " deploy --api-key " + secret +
+			" && git clone https://tj:" + secret + "@github.com/x/y \x1b]52;evil\x07",
+		"password": secret, "content": "file body " + secret, "headers": map[string]string{"Authorization": secret},
+	})
+	p.started("run_command", raw)(tools.Result{Content: secret}, errors.New(secret))
+	got := out.String()
+	for _, leak := range []string{secret, "abcdefghijklmnopqrstuvwxyz", "\x1b", "\x07"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("leaked %q in %q", leak, got)
+		}
+	}
+	for _, want := range []string{"Authorization: Bearer [redacted]", "--password=[redacted]", "TOKEN=[redacted]", "--api-key [redacted]", "https://[redacted]@github.com", "password=[redacted]", "content=[", "chars]", "headers=[object]", "curl -H"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+}
+
+func TestMCPPrinterShowCommandsEnv(t *testing.T) {
+	t.Setenv("CODER_MCP_SHOW_COMMANDS", "1")
+	if !mcpShowCommandsEnv() {
+		t.Fatal("CODER_MCP_SHOW_COMMANDS=1 not honoured")
+	}
+	t.Setenv("CODER_MCP_SHOW_COMMANDS", "")
+	if mcpShowCommandsEnv() {
+		t.Fatal("empty env should be off")
+	}
+}
