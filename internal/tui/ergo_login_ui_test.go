@@ -130,10 +130,10 @@ func newModelTestApp(t *testing.T, p client.Provider) *App {
 
 func TestSanitizeModel(t *testing.T) {
 	a := newModelTestApp(t, client.NewErgo("http://x", "k", 0))
-	if got := a.sanitizeModel("deepseek-v4-pro:cloud"); got != "ergo/pro" {
-		t.Errorf("ollama tag on ergo -> %q, want ergo/pro", got)
+	if got := a.sanitizeModel("deepseek-v4-pro:cloud"); got != client.ErgoDefaultModel {
+		t.Errorf("ollama tag on ergo -> %q, want %s", got, client.ErgoDefaultModel)
 	}
-	if got := a.sanitizeModel("ergo/genius"); got != "ergo/genius" {
+	if got := a.sanitizeModel("tjcoder/ergo-genius:cloud"); got != "tjcoder/ergo-genius:cloud" {
 		t.Errorf("got %q", got)
 	}
 	a.explicitModel = "weird"
@@ -148,8 +148,9 @@ func TestApplyErgoModelsReplacesStaleModelAndKeepsOllamaPref(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.currentModel = "minimax-m3:cloud"
-	note := a.applyErgoModels([]string{"ergo/flash", "ergo/pro", "xai/grok-4.3"})
-	if a.currentModel != "ergo/pro" || !strings.Contains(note, "not served by ergo") {
+	catalogue := []string{"tjcoder/ergo-flash:cloud", "tjcoder/ergo-pro:cloud", "xai/grok-4.3"}
+	note := a.applyErgoModels(catalogue)
+	if a.currentModel != client.ErgoDefaultModel || !strings.Contains(note, "not served by ergo") {
 		t.Errorf("model=%q note=%q", a.currentModel, note)
 	}
 	if m, _ := session.GetModelForProvider("ollama"); m != "minimax-m3:cloud" {
@@ -158,17 +159,17 @@ func TestApplyErgoModelsReplacesStaleModelAndKeepsOllamaPref(t *testing.T) {
 	// remembered ergo pick is adopted when the user hasn't chosen
 	// (a legacy saved id is migrated on disk)
 	_ = session.SetModelForProvider("ergo", "ergo-lite")
-	a.currentModel = "ergo/pro"
-	if note := a.applyErgoModels([]string{"ergo/flash", "ergo/pro", "xai/grok-4.3"}); note != "" || a.currentModel != "ergo/flash" {
+	a.currentModel = client.ErgoDefaultModel
+	if note := a.applyErgoModels(catalogue); note != "" || a.currentModel != "tjcoder/ergo-flash:cloud" {
 		t.Errorf("model=%q note=%q", a.currentModel, note)
 	}
-	if m, _ := session.GetModelForProvider("ergo"); m != "ergo/flash" {
+	if m, _ := session.GetModelForProvider("ergo"); m != "tjcoder/ergo-flash:cloud" {
 		t.Errorf("legacy saved id not migrated: %q", m)
 	}
 	// a saved unified-catalogue pick (xai/…) survives
 	_ = session.SetModelForProvider("ergo", "xai/grok-4.3")
-	a.currentModel = "ergo/pro"
-	if a.applyErgoModels([]string{"ergo/flash", "ergo/pro", "xai/grok-4.3"}); a.currentModel != "xai/grok-4.3" {
+	a.currentModel = client.ErgoDefaultModel
+	if a.applyErgoModels(catalogue); a.currentModel != "xai/grok-4.3" {
 		t.Errorf("model=%q", a.currentModel)
 	}
 }

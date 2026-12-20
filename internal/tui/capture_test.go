@@ -2,6 +2,8 @@ package tui
 
 import (
 	"bytes"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
 	"image/color"
 	"image/png"
 	"testing"
@@ -27,8 +29,22 @@ func TestRenderScreenPNGProducesValidImage(t *testing.T) {
 		t.Fatalf("png decode: %v", err)
 	}
 	b := img.Bounds()
-	cellW := defaultCapture.fontSizePx
+	// The renderer sizes cells by the font's real advance width, not square
+	// cells; measure it the same way.
 	cellH := defaultCapture.fontSizePx
+	fnt, err := loadCaptureFont()
+	if err != nil {
+		t.Fatalf("load font: %v", err)
+	}
+	face, err := opentype.NewFace(fnt, &opentype.FaceOptions{Size: float64(cellH), DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		t.Fatalf("face: %v", err)
+	}
+	defer face.Close()
+	cellW := font.MeasureString(face, " ").Ceil()
+	if cellW <= 0 || cellW >= cellH {
+		t.Fatalf("unexpected cell width %d for %dpx font", cellW, cellH)
+	}
 	wantW := defaultCapture.padPx*2 + 80*cellW
 	wantH := defaultCapture.padPx*2 + 24*cellH
 	if b.Dx() != wantW || b.Dy() != wantH {

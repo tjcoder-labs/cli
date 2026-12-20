@@ -25,6 +25,11 @@ func (a *App) mcpArgHints(text string) (string, []wsArg, bool) {
 	if r, found := cutWord(rest, "rm"); found {
 		return a.mcpServerArgs(r, "rm ")
 	}
+	// The full word "tunnel" (no space yet) already lists its subcommands, so
+	// show/hide/copy/save/stop are visible before the user types a space.
+	if strings.EqualFold(rest, "tunnel") {
+		return "tunnel:", a.mcpTunnelSubcommandArgs(), true
+	}
 	if r, found := cutWord(rest, "tunnel"); found {
 		if strings.ContainsAny(r, " \t") {
 			return "", nil, false
@@ -62,23 +67,24 @@ func (a *App) mcpArgHints(text string) (string, []wsArg, bool) {
 func (a *App) mcpTunnelSubcommandArgs() []wsArg {
 	running := a.mcpTunnel != nil && !a.mcpTunnel.stopping
 	items := []wsArg{
+		// stop sits first after tunnel so it stays visible on narrow terminals.
 		{label: "tunnel", insert: "tunnel", desc: "open a secret link for this session; F7 or /mcp tunnel show, F8 or /mcp tunnel copy, sudo stays user-gated"},
 	}
 	if running {
 		items = append(items,
+			wsArg{label: "tunnel stop", insert: "tunnel stop", desc: a.mcpTunnelStopDesc()},
 			wsArg{label: "tunnel show", insert: "tunnel show", desc: "reveal the secret link in the bar (same as F7)"},
 			wsArg{label: "tunnel hide", insert: "tunnel hide", desc: "mask the secret link in the bar (same as F7)"},
 			wsArg{label: "tunnel copy", insert: "tunnel copy", desc: "copy the revealed link (same as F8); reveal it first"},
 			wsArg{label: "tunnel save", insert: "tunnel save", desc: "persist the token so a later /mcp tunnel reattaches to the same link"},
-			wsArg{label: "tunnel stop", insert: "tunnel stop", desc: a.mcpTunnelStopDesc()},
 		)
 	} else {
 		items = append(items,
+			wsArg{label: "tunnel stop", insert: "tunnel stop", desc: "revoke the tunnel link (none running)"},
 			wsArg{label: "tunnel show", insert: "tunnel show", desc: "reveal the secret link (needs a running tunnel)"},
 			wsArg{label: "tunnel hide", insert: "tunnel hide", desc: "mask the secret link (needs a running tunnel)"},
 			wsArg{label: "tunnel copy", insert: "tunnel copy", desc: "copy the revealed link (needs a running tunnel)"},
 			wsArg{label: "tunnel save", insert: "tunnel save", desc: "persist the token so a later /mcp tunnel reattaches (needs a running tunnel)"},
-			wsArg{label: "tunnel stop", insert: "tunnel stop", desc: "revoke the tunnel link (none running)"},
 		)
 	}
 	return items

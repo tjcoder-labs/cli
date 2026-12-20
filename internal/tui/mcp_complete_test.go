@@ -29,13 +29,14 @@ func TestMCPArgumentPaletteMatchesAdd(t *testing.T) {
 			t.Fatal(got)
 		}
 		// /mcp tunnel completes its own subcommands, including show/hide/copy
-		// (reachable without function keys), save (reattach), and stop.
+		// (reachable without function keys), save (reattach), and stop, which
+		// comes first so it stays visible on narrow terminals.
 		a.updateInputHint("/mcp tunnel ")
-		if got := strings.Join(wsLabels(a), "|"); got != "tunnel|tunnel show|tunnel hide|tunnel copy|tunnel save|tunnel stop" {
+		if got := strings.Join(wsLabels(a), "|"); got != "tunnel|tunnel stop|tunnel show|tunnel hide|tunnel copy|tunnel save" {
 			t.Fatal(got)
 		}
 		a.updateInputHint("/mcp tunnel s")
-		if got := strings.Join(wsLabels(a), "|"); got != "tunnel show|tunnel save|tunnel stop" {
+		if got := strings.Join(wsLabels(a), "|"); got != "tunnel stop|tunnel show|tunnel save" {
 			t.Fatal(got)
 		}
 		// Shift+Tab cycles, Tab inserts the highlighted option — same keys as /add.
