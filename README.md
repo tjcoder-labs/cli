@@ -376,9 +376,17 @@ MIT — see [LICENSE](./LICENSE).
 ### MCP tunnels
 
 After `/login` in interactive `coder`, run `coder mcp tunnel --workspace-root DIR`
-in a terminal for a public, ephemeral secret capability URL. Bare `coder mcp`
-shows usage on a terminal; `coder mcp --stdio` (or piped stdin/stdout) stays local.
-Standalone tunnels deny sudo. Their activity log shows only a summary of each
+in a terminal for a public, ephemeral secret capability URL. Add it as a custom
+connector in Claude, ChatGPT or Grok (see https://tjcoder.com/connect). Add `--save`
+to keep the same URL: Ctrl-C then detaches instead of revoking, and the next
+`--save` run reattaches. Bare `coder mcp` shows usage on a terminal;
+`coder mcp --stdio` (or piped stdin/stdout) stays local. Standalone tunnels deny sudo.
+
+Tunnels reconnect on their own after sleep, network changes and outages, on the
+same URL, without restarting the CLI. How long a dropped tunnel waits for you, and
+how long a link lives, depend on your plan (see https://mcp.tjcoder.com). Each
+tunnel reports its host name, workspace folder, OS and CLI version so the
+dashboard can tell tunnels apart; set `CODER_MCP_HIDE_HOST=1` to send none of it. Their activity log shows only a summary of each
 tool call; add `--show-commands` (or set `CODER_MCP_SHOW_COMMANDS=1`) to see full
 commands and argument values. Secret-looking values are still redacted and file
 bodies are shown by size only.
@@ -395,7 +403,7 @@ The slash commands are for devices without function keys (for example Termux).
 Use Fn+F7/F8 on media-key keyboards. No modal overlays the chat and the link is
 never saved in history. The banner shows unique connections, the tool call in
 flight and `reconnecting…`; tunnels redial after dropouts and keep the same link
-(10-minute grace, one-hour maximum). `/mcp tunnel save` persists the token so a
+(the outage grace and link lifetime depend on your plan). `/mcp tunnel save` persists the token so a
 later `/mcp tunnel` can reattach until you `/mcp tunnel stop` or the lease
 expires, including after a clean TUI exit. `/mcp tunnel stop` removes the bar
 and revokes the link. Interactive sudo remains gated by the owner's existing

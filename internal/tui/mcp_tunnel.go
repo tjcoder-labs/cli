@@ -175,7 +175,7 @@ func (a *App) handleMCPTunnel(args []string) {
 			// is told the link changed, so nothing is minted silently.
 			a.postUI(func() {
 				a.clearMCPTunnel()
-				a.appendActivity("Saved MCP tunnel is no longer valid (revoked, expired, or not reattached within the relay's ~10 minute grace). Opening a new tunnel with a NEW link; run /mcp tunnel save again to keep it.")
+				a.appendActivity("Saved MCP tunnel is no longer valid (revoked, expired, or not reattached within the relay's outage grace). Opening a new tunnel with a NEW link; run /mcp tunnel save again to keep it.")
 			})
 			return relay.Run(ctx, wrapped)
 		}

@@ -141,7 +141,7 @@ func mcpCommand(args []string) error {
 			return
 		}
 		kept.Store(true)
-		fmt.Fprintln(os.Stderr, "MCP tunnel saved. Ctrl-C detaches and keeps this URL; rerun with --save within about 10 minutes to reattach. Run without --save to revoke it on exit.")
+		fmt.Fprintln(os.Stderr, "MCP tunnel saved. Ctrl-C detaches and keeps this URL; rerun with --save within the relay's outage grace (30 minutes by default) to reattach. Run without --save to revoke it on exit.")
 	}
 
 	var runErr error
@@ -289,7 +289,7 @@ func contains(s, sub string) bool {
 	return false
 }
 
-const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] (public secret URL; /login required; sudo denied)\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's ~10 minute grace and the link's expiry). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
+const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] (public secret URL; /login required; sudo denied)\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's outage grace, 30 minutes by default, and the link's lifetime). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
 
 func mcpLocalMode(tunnel, stdio, stdinTTY, stdoutTTY bool) (bool, error) {
 	if tunnel && stdio {

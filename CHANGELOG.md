@@ -4,12 +4,21 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
-## 0.9.304 — 2026-12-18
+## 0.9.304 — 2026-12-20
 
-**MCP tunnel stays responsive, and --save really persists.** Tunnel calls no longer queue behind one slow command, the relay no longer drops a healthy stream when busy, long calls still deliver their reply, and a saved tunnel survives exit so a later run reattaches to the same URL.
+**MCP tunnels reconnect on their own, stay responsive, and show where they run.** Tunnels now recover from sleep, network changes and outages without restarting the CLI, calls no longer queue behind one slow command, a saved tunnel survives exit and reattaches to the same URL, each tunnel reports its host name and folder to the dashboard, and --show-commands prints full tool calls in the activity log.
+
+### Added
+
+- Each MCP tunnel reports its host name, folder, OS and CLI version, so the mcp.tjcoder.com dashboard can tell tunnels apart.
+  The relay sends {host:{hostname,cwd,os,client,clientVersion}} when it creates a tunnel and with every heartbeat, so a reattached tunnel also shows current details. cwd is the workspace the tunnel exposes. No secrets are sent. Set CODER_MCP_HIDE_HOST=1 to send nothing. Needs server 1.1.807+.
+- coder mcp tunnel --show-commands prints full tool calls in the activity log.
+  Off by default: the log keeps summarising calls (for example 'git (arguments hidden)'). With --show-commands or CODER_MCP_SHOW_COMMANDS=1 it shows full commands, paths and plain argument values. Secret-looking values (Authorization and Bearer headers, password, token and api-key flags and assignments, user:pass, URL passwords, long token-like strings) are still replaced with [redacted], file and message bodies are shown by size only, and terminal control characters are stripped.
 
 ### Fixed
 
+- MCP tunnels reconnect after sleep, network changes and outages without restarting the CLI.
+  Over HTTPS the stream, heartbeats and replies share one HTTP/2 connection. After sleep or a network change that connection could be dead with no error, and each /connect attempt queued behind it and waited forever, because the stream idle timer only starts once headers arrive. The relay now has its own transport with HTTP/2 health pings (dead connections are closed within about 25s), bounds each connect attempt to 30s, and drops pooled connections before every retry. It also no longer gives up on its own copy of the creation-time expiry: the relay decides when a session ends (401), so a session the server extended keeps reconnecting.
 - MCP tunnel calls no longer queue behind one slow tool call.
   mcpserver.Server held one mutex for every request, including ping and tools/list, so a long run_command (or a sudo call awaiting approval) stalled the whole tunnel. Lifecycle methods now take no lock, read-only and job-guarded tools (run_command, read_file, search_code, background_job, …) share a read lock, and only state-changing tools run exclusively.
 - The relay no longer drops a healthy stream when every slot is busy.
@@ -23,7 +32,7 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 - Standalone tunnels no longer rewrite the whole session file after every call, and job completion no longer races it.
   Only state-changing tools persist after a call. Promoted and background jobs' completion saves are deferred until no call holds the lock, and notices and snapshots are taken under the job mutex.
 - `coder mcp tunnel --save` now actually keeps the tunnel across exits.
-  Exit always DELETEd the session and wiped the saved entry, so a later run could never reattach. With --save, a signal now detaches without revoking (reattach within the relay's ~10 minute grace); without --save, exit revokes and clears as before. A saved session that is no longer valid falls back to a new tunnel with a clearly announced NEW URL, in the TUI as well.
+  Exit always DELETEd the session and wiped the saved entry, so a later run could never reattach. With --save, a signal now detaches without revoking (reattach within the relay's outage grace, 30 minutes by default and longer on paid plans); without --save, exit revokes and clears as before. A saved session that is no longer valid falls back to a new tunnel with a clearly announced NEW URL, in the TUI as well.
 - The standalone tunnel no longer clobbers or wipes config.json.
   It wrote back a config snapshot read at startup, undoing changes made meanwhile, and after a parse failure overwrote the file with defaults. It now re-reads and changes only the mcp_tunnel key, and never rewrites a config it could not parse.
 - The context bar now picks up git branch switches.

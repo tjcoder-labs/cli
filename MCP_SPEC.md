@@ -309,7 +309,10 @@ One in-memory session store and two isolated Express routers on api.tjcoder.com:
 - `POST /cli/mcp/sessions/:id/heartbeat`: host heartbeat every 10 seconds; works
   with or without an attached stream. A new session holds a 30-second lease;
   after the first connect, renewals and stream drops extend the lease to
-  `min(expiresAt, max(leaseUntil, now + 10 minutes))`, never beyond one hour.
+  `min(expiresAt, max(leaseUntil, now + grace))`, where grace and the session
+  lifetime (expiresAt) come from the owner's plan (30-minute grace by default;
+  see server 1.1.804+ HostMcpPolicy). The heartbeat body may carry host details
+  (see below).
 - `DELETE /cli/mcp/sessions/:id`: relay credential revokes this session only.
 - `POST /mcp/hosts/:capability`: public MCP JSON responses and 202 for notifications;
   the 43-character unpadded base64url path secret authenticates **every** request.
@@ -327,25 +330,38 @@ No arbitrary target URLs, SSH forwards, tunnel cookies, nginx changes or Slack
 middleware are involved. The CLI requires HTTPS and refuses redirects.
 
 Limits: 1 MiB request/response messages, eight outstanding calls per session,
-120 calls/minute per session, ten creates/minute per IP, 240 consumer requests/
-guesses per minute per IP, three active sessions per validated owner key,
-1,000 sessions globally. Execution is serialized to
-match the interactive session's mutable tool state. Calls have a 115-second
-host context and a 120-second relay deadline; tools must honor cancellation.
+plan-driven calls/minute per session (120 by default), ten creates/minute per IP,
+240 consumer requests/guesses per minute per IP, plan-driven active sessions per
+account, 1,000 sessions globally. Concurrent-safe tools (reads, run_command,
+background_job and similar) run in parallel; state-changing tools run exclusively.
+Calls have a 110-second host context and a 120-second relay deadline; tools must
+honor cancellation, and run_command promotes to a job before the deadline.
+
+Host details (CLI 0.9.304+, server 1.1.807+): `POST /cli/mcp/sessions` and every
+heartbeat may send `{"host":{"hostname","cwd","os","client","clientVersion"}}`.
+The server keeps only short printable strings (control and bidi characters
+stripped, length-capped), persists them with the session, and shows them only to
+the owning account (and the super-admin view) in the dashboard. They are never
+secrets. `CODER_MCP_HIDE_HOST=1` sends nothing.
 
 Persistence (0.9.265, server 1.1.752+): the **same capability URL survives
 network changes, sleep and dropouts**. When the SSE stream ends or goes silent
 for 35 seconds (server keepalives arrive every 10s), the relay backs off
 (1s doubling to 30s) and GETs `connect` again with the same session ID and relay
 credential. It never POSTs a new session or mints a new URL silently.
-Heartbeats continue throughout. The server keeps the session for a 10-minute
-reconnect grace after a drop; consumers receive 503 "host not connected" in the
+Heartbeats continue throughout. Since 0.9.304 the relay uses its own HTTP
+transport with HTTP/2 health pings (a dead connection is closed within about
+25s), bounds each connect attempt to 30s and drops pooled connections before
+each retry, so it recovers from sleep and network changes without a restart.
+The server keeps the session for the plan's reconnect grace after a drop
+(30 minutes by default); consumers receive 503 "host not connected" in the
 meantime, and calls that were in flight at the drop fail rather than replay.
 The relay DELETEs on Ctrl-C/SIGTERM, `/mcp tunnel stop`, or TUI exit of an
 unsaved tunnel. A saved interactive tunnel is left open on TUI exit so it can
-be reattached. A 401 (session revoked/expired, e.g. server restart) or reaching
-the one-hour hard maximum ends the tunnel with a clear message; start a new
-tunnel for a new link.
+be reattached. Only a 401 (session revoked, or past its plan lifetime or grace)
+ends the tunnel, with a clear message; the CLI no longer enforces its own copy of
+the creation-time expiry, because the server can extend a session (plan upgrade,
+unlimited grant). Start a new tunnel for a new link.
 New calls authenticate against revocation/expiry before dispatch.
 
 **The entire URL is a credential.** Anyone who has the link can call the toolset
