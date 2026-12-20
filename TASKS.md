@@ -47,3 +47,33 @@ owner can't see what a connected agent is doing on their machine.
 - Tests in `cmd/coder/mcp_printer_test.go` cover both modes and the
   redaction cases; `mcpUsage` and the README "MCP tunnels" section document
   the flag.
+
+## OAuth sign-in for MCP tunnel connectors
+
+Status: open, deferred to a future release · Area: `coder mcp tunnel`, relay (ergo-ai-server), mcp.tjcoder.com · Requested by TJ, 2026-12-20
+
+For now the tunnel stays URL-only: the secret token in the link is the only credential.
+
+### Problem
+
+The tunnel link is a bearer secret. URLs leak more easily than people expect
+(logs, screenshots, synced connector settings, pasted chats), and one link
+serves every connected app, so access can't be cut off for one app without
+replacing the link for all of them. With `--save`, quitting detaches rather
+than revokes, so the link outlives the process.
+
+### Proposal
+
+- Support the MCP OAuth authorization flow on the relay, so Claude, ChatGPT
+  and Grok connectors sign in to the user's TJ Coder account instead of
+  relying on the secret path alone.
+- Per-app grants: each connected app gets its own token, listed and
+  revocable on mcp.tjcoder.com.
+- Optional scopes, for example read-only versus run access.
+- Keep URL-only mode for clients that don't support OAuth.
+
+### Acceptance
+
+- With OAuth required, a leaked tunnel URL alone grants no tool access.
+- Revoking one app's grant on the dashboard leaves the other apps connected.
+- Short-lived access tokens with refresh; URL-only mode still works when enabled.
