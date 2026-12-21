@@ -33,7 +33,7 @@ func TestMCPModeSelection(t *testing.T) {
 }
 
 func TestMCPRejectsUnknownSubcommands(t *testing.T) {
-	if err := mcpCommand([]string{"publish"}); err == nil || !strings.Contains(err.Error(), "coder mcp tunnel") {
+	if _, err := mcpCommand([]string{"publish"}); err == nil || !strings.Contains(err.Error(), "coder mcp tunnel") {
 		t.Fatalf("err=%v", err)
 	}
 }

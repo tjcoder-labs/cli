@@ -287,6 +287,7 @@ func (a *App) beginDeviceLogin(email string) {
 				}
 			}
 			a.showLoginResult("You're signed in", text, buttons...)
+			a.resumeStartupTunnelAfterLogin()
 		})
 	}()
 }

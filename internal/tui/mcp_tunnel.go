@@ -285,6 +285,7 @@ func (a *App) runMCPTunnel(ctx context.Context, tunnel *interactiveMCPTunnel, ru
 				a.appendActivity("MCP tunnel ready. Its masked link is pinned above the input; F7 or /mcp tunnel show/hide the token, F8 or /mcp tunnel copy copies the revealed link. /mcp tunnel stop revokes it. /mcp tunnel save persists the token for later reattach.")
 				a.setMCPTunnelLink(p)
 				a.refreshContextBar()
+				a.autoSaveStartupTunnel()
 			})
 		})
 		wasCanceled := ctx.Err() != nil

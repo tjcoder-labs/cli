@@ -375,12 +375,19 @@ MIT — see [LICENSE](./LICENSE).
 
 ### MCP tunnels
 
-After `/login` in interactive `coder`, run `coder mcp tunnel --workspace-root DIR`
-in a terminal for a public, ephemeral secret capability URL. Add it as a custom
-connector in Claude, ChatGPT or Grok (see https://tjcoder.com/connect). Add `--save`
-to keep the same URL: Ctrl-C then detaches instead of revoking, and the next
-`--save` run reattaches. Bare `coder mcp` shows usage on a terminal;
-`coder mcp --stdio` (or piped stdin/stdout) stays local. Standalone tunnels deny sudo.
+Run `npx @tjcoder/cli mcp tunnel` (or `coder mcp tunnel --workspace-root DIR`) in a
+terminal for a public, ephemeral secret capability URL. It opens the interactive
+TUI, signs you in first if you aren't yet (the same email link and code as
+`/login`), then opens the tunnel; sudo goes through the TUI's approval gate. Add the
+link as a custom connector in Claude, ChatGPT or Grok (see https://tjcoder.com/connect).
+Add `--save` to keep the same URL: it is saved as soon as the tunnel is ready, and a
+later run reattaches. Bare `coder mcp` shows usage on a terminal;
+`coder mcp --stdio` (or piped stdin/stdout) stays local.
+
+`--headless` runs the tunnel without the TUI, with activity on stderr; it needs a
+prior `/login` and denies sudo. It is chosen automatically when stderr is not a
+terminal. With `--headless --save`, Ctrl-C detaches instead of revoking, and the
+next `--save` run reattaches.
 
 Tunnels reconnect on their own after sleep, network changes and outages, on the
 same URL, without restarting the CLI. How long a dropped tunnel waits for you, and

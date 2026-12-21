@@ -22,7 +22,17 @@ import (
 	"golang.org/x/term"
 )
 
-func mcpCommand(args []string) error {
+// mcpTUILaunch asks main to start the interactive TUI with a tunnel that
+// opens right away (and signs in first when needed).
+type mcpTUILaunch struct {
+	workspaceRoot string
+	save          bool
+}
+
+// mcpCommand runs `coder mcp`. For `coder mcp tunnel` on a terminal it
+// returns a launch for the interactive TUI instead of running headless;
+// --headless (or no terminal) keeps the standalone stderr tunnel.
+func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	tunnel := len(args) > 0 && args[0] == "tunnel"
 	if tunnel {
 		args = args[1:]
@@ -33,46 +43,50 @@ func mcpCommand(args []string) error {
 	root := flags.String("workspace-root", mustCWD(), "workspace exposed to the consuming agent")
 	showCommands := flags.Bool("show-commands", false, "print full commands and argument values in the activity log (secret-looking values still redacted); also CODER_MCP_SHOW_COMMANDS=1")
 	save := flags.Bool("save", false, "persist the RelayToken and detach (not revoke) on exit, so a later --save run reattaches to the same URL")
+	headless := flags.Bool("headless", false, "run the tunnel without the interactive TUI (activity on stderr; needs a prior /login). Automatic when there is no terminal")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("%s", mcpUsage)
+		return nil, fmt.Errorf("%s", mcpUsage)
 	}
 	local, err := mcpLocalMode(tunnel, *stdio, term.IsTerminal(int(os.Stdin.Fd())), term.IsTerminal(int(os.Stdout.Fd())))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	abs, err := filepath.Abs(*root)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("workspace must be a directory")
+		return nil, fmt.Errorf("workspace must be a directory")
+	}
+	if mcpWantsTUI(tunnel, local, *headless, term.IsTerminal(int(os.Stderr.Fd()))) {
+		return &mcpTUILaunch{workspaceRoot: abs, save: *save}, nil
 	}
 	key := auth.ResolveErgoToken()
 	server, err := mcpserver.NewLocalServer(abs, key, version)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	if local {
 		go func() { <-ctx.Done(); _ = os.Stdin.Close() }()
-		return server.ServeStdio(ctx, os.Stdin, os.Stdout)
+		return nil, server.ServeStdio(ctx, os.Stdin, os.Stdout)
 	}
 	if !term.IsTerminal(int(os.Stderr.Fd())) {
-		return fmt.Errorf("public MCP requires a terminal on stderr to display its credential safely; use --stdio for local consumers")
+		return nil, fmt.Errorf("public MCP requires a terminal on stderr to display its credential safely; use --stdio for local consumers")
 	}
 	if key == "" {
-		return fmt.Errorf("sign in with /login in interactive coder before starting an MCP tunnel")
+		return nil, fmt.Errorf("sign in with /login in interactive coder before starting an MCP tunnel")
 	}
 	// Operator-only activity goes to terminal stderr, never the MCP stream.
 	printer := &mcpToolPrinter{cwd: server.Env.WorkspaceRoot, env: cliEnv{stderr: os.Stderr, color: colorEnabled(os.Stderr)}, showCommands: *showCommands || mcpShowCommandsEnv()}
@@ -167,7 +181,7 @@ func mcpCommand(args []string) error {
 	}
 	if errors.Is(context.Cause(tunnelCtx), mcpserver.ErrLeaveOpen) {
 		fmt.Fprintln(os.Stderr, "MCP tunnel detached; its saved URL stays valid until the relay grace or its expiry ends.")
-		return runErr
+		return nil, runErr
 	}
 	// Revoked (or never saved): make sure no stale credentials remain.
 	if cfgErr == nil {
@@ -175,7 +189,7 @@ func mcpCommand(args []string) error {
 			fmt.Fprintf(os.Stderr, "Failed to clear saved MCP tunnel: %v\n", err)
 		}
 	}
-	return runErr
+	return nil, runErr
 }
 
 func savedFromPublication(p mcpserver.Publication) *tui.SavedMCPTunnel {
@@ -289,7 +303,14 @@ func contains(s, sub string) bool {
 	return false
 }
 
-const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] (public secret URL; /login required; sudo denied)\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's outage grace, 30 minutes by default, and the link's lifetime). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
+const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] [--headless] (public secret URL)\nOn a terminal, coder mcp tunnel opens the interactive TUI, signs you in if needed, then opens the tunnel; sudo uses the TUI approval gate. --headless (automatic with no terminal) runs it without the TUI, needs a prior /login, and runs with sudo denied.\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's outage grace, 30 minutes by default, and the link's lifetime). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
+
+// mcpWantsTUI reports whether `coder mcp tunnel` should open the interactive
+// TUI: a public tunnel (stdin and stdout are terminals), not forced headless,
+// with a terminal on stderr too.
+func mcpWantsTUI(tunnel, local, headless, stderrTTY bool) bool {
+	return tunnel && !local && !headless && stderrTTY
+}
 
 func mcpLocalMode(tunnel, stdio, stdinTTY, stdoutTTY bool) (bool, error) {
 	if tunnel && stdio {

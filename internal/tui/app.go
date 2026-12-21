@@ -311,6 +311,11 @@ type App struct {
 	mcpTunnel      *interactiveMCPTunnel
 	// mcpTunnelStart, when set, replaces the live relay (tests only).
 	mcpTunnelStart mcpTunnelStartFunc
+	// startupTunnel is set by `coder mcp tunnel`: open a tunnel (signing in
+	// first if needed) as soon as the TUI starts. tunnelAutoSave persists it
+	// once ready (--save).
+	startupTunnel  *startupMCPTunnel
+	tunnelAutoSave bool
 	// watch is the canvas's watch mode: a command's live, colourised
 	// output rendered in the canvas (see watch.go).
 	watch watchPane
@@ -768,6 +773,9 @@ func (a *App) Run() error {
 	defer stopBackground()
 	a.startBackground(bgCtx)
 	a.submitAfterReinvoke()
+	if a.startupTunnel != nil {
+		a.postUI(a.runStartupTunnel)
+	}
 	return a.runUI()
 }
 

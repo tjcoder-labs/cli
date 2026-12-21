@@ -97,14 +97,24 @@ var (
 	}()
 )
 
+// startupTunnel is set when `coder mcp tunnel` hands off to the TUI.
+var startupTunnel *mcpTUILaunch
+
 func main() {
 	// MCP stdout is a protocol; bypass telemetry, banners and provider startup.
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
-		if err := mcpCommand(os.Args[2:]); err != nil {
+		launch, err := mcpCommand(os.Args[2:])
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		return
+		if launch == nil {
+			return
+		}
+		// coder mcp tunnel on a terminal: start the interactive TUI in that
+		// workspace and have it open the tunnel (signing in first if needed).
+		startupTunnel = launch
+		os.Args = []string{os.Args[0], "--workspace-root", launch.workspaceRoot}
 	}
 	// Native Messaging must run before flags, provider setup and telemetry: stdout
 	// is a framed protocol, never a CLI banner. Validate even foreign origins.
@@ -337,6 +347,9 @@ func main() {
 	registry := tools.NewRegistry(provider)
 	app := tui.New(provider, registry, filepath.Clean(*workspaceRoot), modelOverride, productName, author, version)
 	app.SetObserver(telemetry.RunnerObserver{})
+	if startupTunnel != nil {
+		app.SetStartupMCPTunnel(startupTunnel.save)
+	}
 	telemetry.Track("session_started", map[string]any{"provider_type": tui.ProviderType(provider), "mode": "tui"})
 	if err := runInteractiveBrowser(app.Run); err != nil {
 		fatal("%v", err)
