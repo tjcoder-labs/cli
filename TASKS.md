@@ -114,3 +114,35 @@ than revokes, so the link outlives the process.
 - With OAuth required, a leaked tunnel URL alone grants no tool access.
 - Revoking one app's grant on the dashboard leaves the other apps connected.
 - Short-lived access tokens with refresh; URL-only mode still works when enabled.
+
+## Sender tag and owner-priority rule for injected messages
+
+Status: open, experimental, after the next major release (own branch) · Area: TUI turn context (`<tui_context>`), base agent prompt · Requested by TJ, 2026-12-20
+
+### Problem
+
+Today the TUI attaches an ephemeral `<tui_context>` block (user, model, agent,
+git state, cwd and so on) to the latest user message. Nothing tells the model
+who a message came from, that the owner's instructions always win, or that a
+conversation may have more than one voice. That matters once a connected
+agent (for example Claude over the MCP tunnel) can steer the TUI agent.
+
+### Proposal
+
+- Add a `sender` field to `<tui_context>` naming the source of the latest
+  message (the owner, or a connected agent by name).
+- The CLI adds the tag itself. A message body can never set or override it, so
+  a connected model cannot claim to be the owner.
+- State in the base prompt that the owner's messages always take priority,
+  and that the chat may include more than one voice, told apart by that tag.
+- Treat tunnel-sent messages as lower trust: they can never approve sudo or
+  other approval cards.
+- Related tools to explore: read the agent's recent conversation, and queue a
+  message that lands after the current turn.
+
+### Acceptance
+
+- A message from a tunnel consumer is tagged with its agent name in the turn
+  context; the owner's messages carry the owner tag.
+- A consumer's text that imitates the tag has no effect.
+- The base prompt contains the priority rule, covered by a prompt test.
