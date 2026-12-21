@@ -4,6 +4,15 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.308 — 2026-12-20
+
+**MCP HTTP servers accept a bearer token and custom headers.** /mcp add now takes --bearer and --header flags for HTTP MCP servers, so integrations like Heygen that require an Authorization header can connect without editing JSON config.
+
+### Added
+
+- /mcp add accepts --bearer &lt;token&gt; and --header Key=Value for HTTP servers, applied to every request including the initialize handshake. (`/mcp`)
+  Static layer-1 auth: the bearer token becomes an Authorization: Bearer header and custom headers are sent verbatim. The token and headers are persisted in config (bearer_token / headers) and survive restart; they are never echoed into the activity log or status output.
+
 ## 0.9.307 — 2026-12-20
 
 **Tunnel calls that need you wait for the turn, and /reinvoke keeps the tunnel.** A sudo command or ask_user call that arrives over the tunnel during a running turn now waits for the turn to finish instead of failing, and /reinvoke reopens a running tunnel on the same link.

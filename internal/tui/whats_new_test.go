@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rivo/tview"
 	"github.com/tjcoder-labs/cli/internal/releasenotes"
 	"github.com/tjcoder-labs/cli/internal/session"
 )
@@ -77,5 +78,27 @@ func TestWhatsNewFirstInstallOnlyRecords(t *testing.T) {
 	}
 	if v, _ := session.GetLastSeenVersion(); v != "1.2.3" {
 		t.Fatalf("first install not recorded: %q", v)
+	}
+}
+
+func TestWhatsNewCommandShowsHistory(t *testing.T) {
+	mcpNoLogin(t)
+	notes, err := releasenotes.Embedded()
+	if err != nil || len(notes.Releases) < 2 {
+		t.Skip("need at least two bundled releases")
+	}
+	a := newTestApp(t)
+	latest := notes.Releases[0]
+	prev := notes.Releases[1].Version
+	a.appVersion = latest.Version
+	a.handleWhatsNewCommand([]string{"/whatsnew"})
+	if a.leftPane == nil {
+		t.Fatal("/whatsnew should open the pane")
+	}
+	// The pane text must mention the previous release too, not just the latest.
+	if flex, ok := a.leftPane.(*tview.Flex); ok && flex.GetItemCount() > 0 {
+		if view, ok2 := flex.GetItem(0).(*tview.TextView); ok2 && !strings.Contains(view.GetText(false), prev) {
+			t.Fatalf("history pane missing previous release %q", prev)
+		}
 	}
 }

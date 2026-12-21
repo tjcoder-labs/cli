@@ -56,22 +56,31 @@ func (a *App) maybeShowWhatsNew() {
 	a.showWhatsNew(rels, fmt.Sprintf("Updated from %s to %s", last, v))
 }
 
-// handleWhatsNewCommand is /whatsnew [version]: the notes for this version,
-// or for the version given.
+// handleWhatsNewCommand is /whatsnew [version]: the release history up to
+// and including the given version, newest first. With no version it shows
+// everything up to the running version, so it reaches back past the most
+// recent release rather than stopping at it.
 func (a *App) handleWhatsNewCommand(parts []string) {
 	v := strings.TrimPrefix(strings.TrimSpace(a.appVersion), "v")
 	if len(parts) > 1 {
 		v = strings.TrimPrefix(strings.TrimSpace(parts[1]), "v")
 	}
-	r, ok := releasenotes.ForVersion(v)
-	if !ok {
-		r, ok = releasenotes.Latest()
-	}
-	if !ok {
+	notes, err := releasenotes.Embedded()
+	if err != nil {
 		a.appendActivity("No release notes are bundled with this build.")
 		return
 	}
-	a.showWhatsNew([]releasenotes.Release{r}, "")
+	rels := notes.Between("", v)
+	if len(rels) == 0 {
+		// An unknown or older-than-anything version yields nothing; fall back
+		// to the running version's history so the pane is still useful.
+		rels = notes.Between("", strings.TrimPrefix(strings.TrimSpace(a.appVersion), "v"))
+	}
+	if len(rels) == 0 {
+		a.appendActivity("No release notes are bundled with this build.")
+		return
+	}
+	a.showWhatsNew(rels, "")
 }
 
 // showWhatsNew opens the dismissible release-notes pane. Arrow keys and

@@ -62,6 +62,8 @@ type Transport struct {
 	httpClient *http.Client
 	endpoint   string
 	version    string
+	headers    map[string]string
+	bearer     string
 
 	// initOnce guards the initialize/initialized handshake so it
 	// only runs once per transport lifetime. Servers may reject
@@ -73,14 +75,17 @@ type Transport struct {
 // NewTransport builds a Transport pointed at endpoint. The handshake
 // is deferred until the first SendRequest call so callers don't pay
 // for a round-trip they may not need (e.g. on construction-only
-// scenarios).
-func NewTransport(endpoint string, versions ...string) *Transport {
+// scenarios). headers (extra HTTP headers) and bearer (a bearer token)
+// are applied to every request; they may both be nil/empty.
+func NewTransport(endpoint string, headers map[string]string, bearer string, versions ...string) *Transport {
 	return &Transport{
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
 		endpoint: endpoint,
 		version:  clientVersion(versions),
+		headers:  headers,
+		bearer:   bearer,
 	}
 }
 
@@ -151,6 +156,12 @@ func (t *Transport) setCommonHeaders(req *http.Request) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", protocolVersion)
 	req.Header.Set("User-Agent", "tjcoder-cli/"+t.version+" (+https://tjcoder.com)")
+	for k, v := range t.headers {
+		req.Header.Set(k, v)
+	}
+	if t.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+t.bearer)
+	}
 }
 
 // SendRequest performs a synchronous JSON-RPC call. If this is the

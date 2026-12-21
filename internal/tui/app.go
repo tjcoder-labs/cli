@@ -5903,13 +5903,21 @@ func (a *App) handleMCPCommand(parts []string) {
 		}
 		name := parts[2]
 		target := parts[3]
-		sc := MCPServerConfig{Type: "stdio", Command: target, Args: append([]string(nil), parts[4:]...), Enabled: true}
+		rest := parts[4:]
+		sc := MCPServerConfig{Type: "stdio", Command: target, Args: append([]string(nil), rest...), Enabled: true}
 		if strings.HasPrefix(strings.ToLower(target), "http://") || strings.HasPrefix(strings.ToLower(target), "https://") {
-			if len(parts) != 4 {
-				a.appendActivity("HTTP MCP URLs do not accept command arguments.")
+			sc = MCPServerConfig{Type: "sse", URL: target, Enabled: true}
+			// HTTP servers take auth flags, not child argv: parse
+			// --bearer <token> and --header <Key>: <Value> / Key=Value.
+			rest, err := parseMCPAuthFlags(rest, &sc)
+			if err != nil {
+				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP add failed[-::B]: %v", a.palette.HexAlert, err))
 				return
 			}
-			sc = MCPServerConfig{Type: "sse", URL: target, Enabled: true}
+			if len(rest) != 0 {
+				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP add failed[-::B]: unrecognized HTTP argument %q (use --bearer <token> or --header Key=Value)", a.palette.HexAlert, rest[0]))
+				return
+			}
 		}
 		err := a.mcpClient.AddServerConfig(name, sc)
 		if err != nil {

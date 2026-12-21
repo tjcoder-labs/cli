@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.308",
+      "date": "2026-12-20",
+      "title": "MCP HTTP servers accept a bearer token and custom headers",
+      "summary": "/mcp add now takes --bearer and --header flags for HTTP MCP servers, so integrations like Heygen that require an Authorization header can connect without editing JSON config.",
+      "changes": {
+        "added": [
+          {
+            "text": "/mcp add accepts --bearer <token> and --header Key=Value for HTTP servers, applied to every request including the initialize handshake.",
+            "details": "Static layer-1 auth: the bearer token becomes an Authorization: Bearer header and custom headers are sent verbatim. The token and headers are persisted in config (bearer_token / headers) and survive restart; they are never echoed into the activity log or status output.",
+            "commands": [
+              "/mcp"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.307",
       "date": "2026-12-20",
       "title": "Tunnel calls that need you wait for the turn, and /reinvoke keeps the tunnel",

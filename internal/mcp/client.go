@@ -40,7 +40,15 @@ type ServerConfig struct {
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
-	Enabled bool              `json:"enabled"`
+	// Headers are extra HTTP headers applied to every request an "sse"
+	// transport makes (e.g. static bearer/API-key auth). Applied verbatim;
+	// an empty value removes the header.
+	Headers map[string]string `json:"headers,omitempty"`
+	// BearerToken, when set, is applied as "Authorization: Bearer <token>".
+	// Kept separate from Headers so it can be redacted from logs and
+	// status output without parsing the header map.
+	BearerToken string `json:"bearer_token,omitempty"`
+	Enabled     bool   `json:"enabled"`
 }
 
 func (sc ServerConfig) Target() string {
@@ -123,7 +131,7 @@ func (c *Client) AddServerConfig(name string, sc ServerConfig) (err error) {
 		if parseErr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return fmt.Errorf("invalid HTTP(S) MCP URL")
 		}
-		server.Transport = NewTransport(sc.URL, c.version)
+		server.Transport = NewTransport(sc.URL, sc.Headers, sc.BearerToken, c.version)
 	case "stdio":
 		if sc.Command == "" {
 			return fmt.Errorf("missing stdio command")

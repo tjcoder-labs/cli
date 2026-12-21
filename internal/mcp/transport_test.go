@@ -57,7 +57,7 @@ func TestTransportHeaders(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	tr := NewTransport(ts.URL)
+	tr := NewTransport(ts.URL, nil, "")
 	var out json.RawMessage
 	if err := tr.SendRequest(context.Background(), "tools/list", nil, &out); err != nil {
 		t.Fatalf("SendRequest: %v", err)
@@ -88,7 +88,7 @@ func TestTransportSSEResponse(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	tr := NewTransport(ts.URL)
+	tr := NewTransport(ts.URL, nil, "")
 	var resp ListToolsResponse
 	if err := tr.SendRequest(context.Background(), "tools/list", nil, &resp); err != nil {
 		t.Fatalf("SendRequest: %v", err)
@@ -106,7 +106,7 @@ func TestTransportJSONFallback(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	tr := NewTransport(ts.URL)
+	tr := NewTransport(ts.URL, nil, "")
 	var resp ListToolsResponse
 	if err := tr.SendRequest(context.Background(), "tools/list", nil, &resp); err != nil {
 		t.Fatalf("SendRequest: %v", err)
@@ -141,7 +141,7 @@ func TestTransportInitializeHandshake(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	tr := NewTransport(ts.URL)
+	tr := NewTransport(ts.URL, nil, "")
 	var resp ListToolsResponse
 	if err := tr.SendRequest(context.Background(), "tools/list", nil, &resp); err != nil {
 		t.Fatalf("first SendRequest: %v", err)
@@ -171,7 +171,7 @@ func TestTransportNotFound(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	tr := NewTransport(ts.URL)
+	tr := NewTransport(ts.URL, nil, "")
 	var resp ListToolsResponse
 	err := tr.SendRequest(context.Background(), "tools/list", nil, &resp)
 	if err == nil || !strings.Contains(err.Error(), "404") {
@@ -217,5 +217,35 @@ func TestTransportRealVersionAndNotificationShape(t *testing.T) {
 	}
 	if !c.Statuses()["http"].Connected {
 		t.Fatal("HTTP not connected")
+	}
+}
+
+// TestTransportBearerAuth verifies a bearer token and extra headers are
+// applied to every request (including the initialize handshake).
+func TestTransportBearerAuth(t *testing.T) {
+	var captured http.Header
+	var captureOnce sync.Once
+	inner := stubHandler(func(_ string) (string, string) {
+		return "application/json", `{"jsonrpc":"2.0","id":1,"result":{}}`
+	})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captureOnce.Do(func() { captured = r.Header.Clone() })
+		inner.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	tr := NewTransport(ts.URL, map[string]string{"X-Api-Key": "sekret"}, "tok-123")
+	var out json.RawMessage
+	if err := tr.SendRequest(context.Background(), "tools/list", nil, &out); err != nil {
+		t.Fatalf("SendRequest: %v", err)
+	}
+	if captured == nil {
+		t.Fatal("never captured request headers")
+	}
+	if got := captured.Get("Authorization"); got != "Bearer tok-123" {
+		t.Errorf("Authorization: got %q, want %q", got, "Bearer tok-123")
+	}
+	if got := captured.Get("X-Api-Key"); got != "sekret" {
+		t.Errorf("X-Api-Key: got %q, want %q", got, "sekret")
 	}
 }

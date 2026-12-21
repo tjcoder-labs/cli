@@ -53,7 +53,7 @@ func TestMCPAddPersistsToConfig(t *testing.T) {
 	// Avoid hitting a real network in the test by pre-seeding the
 	// in-memory client (mirrors what /mcp add would do once a real
 	// server's tools/list responds).
-	srv := &mcp.Server{Name: "stub", URL: "http://127.0.0.1:1/mcp", IsEnabled: true, Transport: mcp.NewTransport("http://127.0.0.1:1/mcp")}
+	srv := &mcp.Server{Name: "stub", URL: "http://127.0.0.1:1/mcp", IsEnabled: true, Transport: mcp.NewTransport("http://127.0.0.1:1/mcp", nil, "")}
 	app.mcpClient.GetServers()["stub"] = srv
 
 	// Simulate the post-connect portion of /mcp add by hand: in the
@@ -91,7 +91,7 @@ func TestMCPListRendersAfterAdd(t *testing.T) {
 	// We don't actually open a real MCP server in tests; inject a
 	// synthetic entry into the in-memory client so the list path
 	// has something to render.
-	srv := &mcp.Server{Name: "demo", URL: "http://example/mcp", IsEnabled: true, Transport: mcp.NewTransport("http://example/mcp")}
+	srv := &mcp.Server{Name: "demo", URL: "http://example/mcp", IsEnabled: true, Transport: mcp.NewTransport("http://example/mcp", nil, "")}
 	app.mcpClient.GetServers()["demo"] = srv
 
 	app.handleMCPCommand([]string{"mcp", "list"})
@@ -111,7 +111,7 @@ func TestMCPRemoveDropsFromConfigAndRegistry(t *testing.T) {
 	if err := app.saveConfig(app.config); err != nil {
 		t.Fatalf("saveConfig: %v", err)
 	}
-	srv := &mcp.Server{Name: "seed", URL: "http://example/mcp", IsEnabled: true, Transport: mcp.NewTransport("http://example/mcp")}
+	srv := &mcp.Server{Name: "seed", URL: "http://example/mcp", IsEnabled: true, Transport: mcp.NewTransport("http://example/mcp", nil, "")}
 	app.mcpClient.GetServers()["seed"] = srv
 	app.mcpClient.SetToolsForTest("seed", map[string]mcp.ToolDefinition{"ping": {Name: "ping", Description: "ping"}})
 	tools.RegisterMCPClient(app.registry, app.mcpClient)
