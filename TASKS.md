@@ -146,3 +146,31 @@ agent (for example Claude over the MCP tunnel) can steer the TUI agent.
   context; the owner's messages carry the owner tag.
 - A consumer's text that imitates the tag has no effect.
 - The base prompt contains the priority rule, covered by a prompt test.
+
+## MCP tunnel should honour the TUI's enabled-tools list
+
+Status: open, not in the next release · Area: `internal/mcpserver`, tunnel inside the TUI, `/tools` · Requested by TJ, 2026-12-20
+
+### Problem
+
+The TUI agents run against a switchable list of enabled tools (see
+`LiveEnabledTools` in `internal/tooling/runner.go`). The MCP server ignores it:
+`tools/list` and `tools/call` use the whole registry (`s.Registry.Names()` in
+`internal/mcpserver/server.go`). A tool the owner has disabled in the TUI can
+therefore still be called by a connected agent over the tunnel.
+
+### Proposal
+
+- One switch for both: disabling a tool in the TUI also removes it from the
+  tunnel, and enabling it brings it back.
+- Have the tunnel read the same enabled-tools source as the agents, re-read on
+  every `tools/list` and `tools/call`, so changes apply live.
+- A call to a disabled tool returns the same kind of error the agents get.
+- Standalone `coder mcp tunnel --headless` keeps exposing the full registry
+  unless a config key says otherwise.
+
+### Acceptance
+
+- Disable `run_command` in the TUI: it disappears from the tunnel's tool list
+  and a direct call is refused. Re-enable it: it returns.
+- A test covers list and call filtering against the enabled-tools source.
