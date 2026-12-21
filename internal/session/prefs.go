@@ -71,6 +71,10 @@ type Prefs struct {
 	// been shown. Stored cross-workspace so it appears once, not on
 	// every new repo.
 	IntroSeen bool `json:"intro_seen,omitempty"`
+	// LastSeenVersion is the newest CLI version whose release notes the
+	// What's New pane has shown (or that was first installed), so the pane
+	// opens once after each upgrade.
+	LastSeenVersion string `json:"last_seen_version,omitempty"`
 	// TranscriptSync controls mirroring session transcripts into the
 	// signed-in tjcoder.com account's conversations. nil = default (on
 	// when signed in); false opts out. CODER_TRANSCRIPT_SYNC=0 also opts out.
@@ -435,5 +439,33 @@ func SetTranscriptSync(on bool) error {
 		p = Prefs{}
 	}
 	p.TranscriptSync = &on
+	return savePrefsLocked(p)
+}
+
+// GetLastSeenVersion returns the version recorded by SetLastSeenVersion. The
+// boolean is false when none has been recorded yet (a first install).
+func GetLastSeenVersion() (string, bool) {
+	prefsMu.Lock()
+	defer prefsMu.Unlock()
+	p, _, err := loadPrefsLocked()
+	if err != nil || p.LastSeenVersion == "" {
+		return "", false
+	}
+	return p.LastSeenVersion, true
+}
+
+// SetLastSeenVersion records the version whose release notes were shown.
+// Empty is a no-op.
+func SetLastSeenVersion(v string) error {
+	if v == "" {
+		return nil
+	}
+	prefsMu.Lock()
+	defer prefsMu.Unlock()
+	p, _, err := loadPrefsLocked()
+	if err != nil {
+		p = Prefs{}
+	}
+	p.LastSeenVersion = v
 	return savePrefsLocked(p)
 }

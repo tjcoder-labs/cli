@@ -1,0 +1,81 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/tjcoder-labs/cli/internal/releasenotes"
+	"github.com/tjcoder-labs/cli/internal/session"
+)
+
+func TestWhatsNewShowsOnceAfterUpgrade(t *testing.T) {
+	mcpNoLogin(t)
+	a, _ := startSimApp(t)
+	latest, ok := releasenotes.Latest()
+	if !ok {
+		t.Skip("no bundled release notes")
+	}
+	onLoop(t, a, func() {
+		a.appVersion = latest.Version
+		if a.leftPane != nil {
+			a.closeModal()
+		}
+		// Upgrade from an older version: the pane opens once.
+		_ = session.SetLastSeenVersion("0.0.1")
+		a.maybeShowWhatsNew()
+		if a.leftPane == nil {
+			t.Fatal("upgrade should open the pane")
+		}
+		if v, _ := session.GetLastSeenVersion(); v != latest.Version {
+			t.Fatalf("seen version not updated: %q", v)
+		}
+		a.closeModal()
+		a.maybeShowWhatsNew()
+		if a.leftPane != nil {
+			t.Fatal("pane should not open twice for the same version")
+		}
+
+		// /whatsnew reopens it on demand.
+		a.handleWhatsNewCommand([]string{"/whatsnew"})
+		if a.leftPane == nil {
+			t.Fatal("/whatsnew should open the pane")
+		}
+		a.closeModal()
+	})
+}
+
+func TestWhatsNewTextListsReleaseNotes(t *testing.T) {
+	a := newTestApp(t)
+	rels := []releasenotes.Release{{
+		Version: "9.9.9", Date: "2026-12-20", Title: "A [title]", Summary: "Summary text.",
+		Changes: map[string][]releasenotes.Item{
+			"added": {{Text: "New thing", Commands: []string{"coder mcp tunnel"}}},
+			"fixed": {{Text: "Old bug", Breaking: true}},
+		},
+	}}
+	got := whatsNewText(a.palette, rels, "Updated from 9.9.8 to 9.9.9")
+	for _, want := range []string{"9.9.9", "A [title[]", "Summary text.", "Added", "New thing", "coder mcp tunnel", "Fixed", "Old bug", "breaking", "Updated from 9.9.8"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "Added") > strings.Index(got, "Fixed") {
+		t.Error("sections out of order")
+	}
+}
+
+func TestWhatsNewFirstInstallOnlyRecords(t *testing.T) {
+	mcpNoLogin(t)
+	if _, ok := session.GetLastSeenVersion(); ok {
+		t.Skip("prefs not isolated")
+	}
+	a := newTestApp(t)
+	a.appVersion = "1.2.3"
+	a.maybeShowWhatsNew()
+	if a.leftPane != nil {
+		t.Fatal("first install should not open the pane")
+	}
+	if v, _ := session.GetLastSeenVersion(); v != "1.2.3" {
+		t.Fatalf("first install not recorded: %q", v)
+	}
+}

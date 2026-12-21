@@ -24,7 +24,7 @@ func TestSlashModeForEveryCommand(t *testing.T) {
 		"memory": slashImmediate, "memories": slashImmediate, "config": slashImmediate,
 		"environment": slashImmediate, "env": slashImmediate, "balance": slashImmediate,
 		"activity": slashImmediate, "canvas": slashImmediate, "code": slashImmediate, "watch": slashImmediate,
-		"reference": slashImmediate, "about": slashImmediate, "telemetry": slashImmediate,
+		"reference": slashImmediate, "about": slashImmediate, "telemetry": slashImmediate, "whatsnew": slashImmediate,
 		"test": slashImmediate, "articles": slashImmediate, "dirs": slashImmediate,
 		"add-dir": slashImmediate, "add": slashImmediate, "use": slashImmediate,
 		"workspaces": slashImmediate, "nosuchcommand": slashImmediate, "usage": slashImmediate,

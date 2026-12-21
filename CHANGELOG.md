@@ -4,6 +4,16 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.306 — 2026-12-20
+
+**What's New pane after each upgrade.** After an upgrade, the app opens a dismissible What's New pane built from the bundled release notes, once per version. /whatsnew shows it again at any time.
+
+### Added
+
+- A What's New pane opens once after each upgrade.
+  It lists every release between the version you last saw and the one now running (up to five, newest first) from the release notes bundled in the binary. Arrow keys scroll; Enter, Esc or q close it. A first install only records the version. It waits until after sign-in when coder mcp tunnel opens the sign-in form.
+- /whatsnew shows the release notes for this version, or for a version you name (for example /whatsnew 0.9.305). (`/whatsnew`)
+
 ## 0.9.305 — 2026-12-20
 
 **coder mcp tunnel opens the app and signs you in.** On a terminal, coder mcp tunnel now opens the interactive app, shows the sign-in form if you are not signed in yet, and opens the tunnel as soon as you are. --headless keeps the old background tunnel and is chosen automatically when there is no terminal.

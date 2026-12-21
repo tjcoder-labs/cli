@@ -3,6 +3,27 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.306",
+      "date": "2026-12-20",
+      "title": "What's New pane after each upgrade",
+      "summary": "After an upgrade, the app opens a dismissible What's New pane built from the bundled release notes, once per version. /whatsnew shows it again at any time.",
+      "changes": {
+        "added": [
+          {
+            "text": "A What's New pane opens once after each upgrade.",
+            "details": "It lists every release between the version you last saw and the one now running (up to five, newest first) from the release notes bundled in the binary. Arrow keys scroll; Enter, Esc or q close it. A first install only records the version. It waits until after sign-in when coder mcp tunnel opens the sign-in form.",
+            "highlight": true
+          },
+          {
+            "text": "/whatsnew shows the release notes for this version, or for a version you name (for example /whatsnew 0.9.305).",
+            "commands": [
+              "/whatsnew"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.305",
       "date": "2026-12-20",
       "title": "coder mcp tunnel opens the app and signs you in",

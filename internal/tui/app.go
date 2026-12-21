@@ -231,6 +231,7 @@ var slashCommands = []slashCommand{
 	{"clear", "Clear the session"},
 	{"compact", "Summarize the transcript to free context"},
 	{"quit", "Quit"},
+	{"whatsnew", "Show the release notes for this version"},
 	{"trigger", "Trigger an event"},
 	{"reminder", "Create a reminder"},
 	{"task", "Create a task"},
@@ -776,6 +777,7 @@ func (a *App) Run() error {
 	if a.startupTunnel != nil {
 		a.postUI(a.runStartupTunnel)
 	}
+	a.postUI(a.maybeShowWhatsNew)
 	return a.runUI()
 }
 
@@ -2450,6 +2452,8 @@ func (a *App) handleSlashCommand(cmd string) {
 		a.runReinvoke(parts)
 	case "quit":
 		a.tv.Stop()
+	case "whatsnew":
+		a.handleWhatsNewCommand(parts)
 	case "agentinfo":
 		a.openAgentInfoModal()
 	case "trigger", "event":
