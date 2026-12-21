@@ -232,6 +232,7 @@ var slashCommands = []slashCommand{
 	{"compact", "Summarize the transcript to free context"},
 	{"quit", "Quit"},
 	{"whatsnew", "Show the release notes for this version"},
+	{"upgrade", "Open your MCP tunnel plans to upgrade (F9 with a tunnel open)"},
 	{"trigger", "Trigger an event"},
 	{"reminder", "Create a reminder"},
 	{"task", "Create a task"},
@@ -2455,6 +2456,8 @@ func (a *App) handleSlashCommand(cmd string) {
 		a.tv.Stop()
 	case "whatsnew":
 		a.handleWhatsNewCommand(parts)
+	case "upgrade":
+		a.openMCPPlans()
 	case "agentinfo":
 		a.openAgentInfoModal()
 	case "trigger", "event":

@@ -37,6 +37,30 @@ type interactiveMCPTunnel struct {
 	consumers    map[string]time.Time
 	inFlight     []string
 	publication  mcpserver.Publication // held so /mcp tunnel save can persist it
+	// Plan and monthly usage as the relay last reported them. While the stream
+	// is connected the bar counts up from usedMinutes since usageAt.
+	hasUsage     bool
+	plan         string
+	monthly      *int // nil on plans without a monthly cap
+	usedMinutes  float64
+	usageAt      time.Time
+	resetsAt     string
+	upgradeURL   string
+	dashboardURL string
+	problem      string // quota, billing or plan notice shown in the bar
+	warnedQuota  bool
+}
+
+// liveUsedMinutes is the last reported figure plus connected time since then.
+func (t *interactiveMCPTunnel) liveUsedMinutes(now time.Time) float64 {
+	used := t.usedMinutes
+	if !t.usageAt.IsZero() && !t.reconnecting {
+		used += now.Sub(t.usageAt).Minutes()
+	}
+	if t.monthly != nil && used > float64(*t.monthly) {
+		used = float64(*t.monthly)
+	}
+	return used
 }
 
 const mcpConsumerIdle = 5 * time.Minute
@@ -60,6 +84,11 @@ func (a *App) handleMCPRelayEvent(tunnel *interactiveMCPTunnel, ev mcpserver.Rel
 	}
 	switch ev.Kind {
 	case mcpserver.RelayReconnecting:
+		if !tunnel.reconnecting && !tunnel.usageAt.IsZero() {
+			// The relay only meters connected time: freeze the count.
+			tunnel.usedMinutes = tunnel.liveUsedMinutes(time.Now())
+			tunnel.usageAt = time.Time{}
+		}
 		if !tunnel.reconnecting {
 			a.appendActivity("MCP tunnel connection dropped; reconnecting with the same link…")
 		}
@@ -69,6 +98,15 @@ func (a *App) handleMCPRelayEvent(tunnel *interactiveMCPTunnel, ev mcpserver.Rel
 			a.appendActivity("MCP tunnel reconnected; the same link is live again.")
 		}
 		tunnel.reconnecting = false
+		if tunnel.hasUsage && tunnel.usageAt.IsZero() {
+			tunnel.usageAt = time.Now()
+		}
+	case mcpserver.RelayUsage:
+		a.applyMCPUsage(tunnel, ev)
+	case mcpserver.RelayServerNotice:
+		a.handleMCPNotice(tunnel, ev.Notice)
+	case mcpserver.RelayHeartbeat:
+		a.checkMCPQuota(tunnel)
 	case mcpserver.RelayConsumer:
 		if tunnel.consumers == nil {
 			tunnel.consumers = map[string]time.Time{}

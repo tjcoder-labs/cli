@@ -25,7 +25,60 @@ type Publication struct {
 	URL        string `json:"url"`
 	ExpiresAt  string `json:"expiresAt"`
 	RelayToken string `json:"relayToken"`
+	// Plan details the relay reports when a tunnel opens. Never persisted.
+	Plan         string             `json:"plan,omitempty"`
+	Limits       *PublicationLimits `json:"limits,omitempty"`
+	Usage        *TunnelUsage       `json:"usage,omitempty"`
+	DashboardURL string             `json:"dashboardUrl,omitempty"`
 }
+
+// PublicationLimits is the part of the plan limits the CLI shows.
+// MonthlyMinutes is nil on plans without a monthly cap.
+type PublicationLimits struct {
+	MonthlyMinutes *int `json:"monthlyMinutes"`
+}
+
+// TunnelUsage is the month's connected minutes as the relay reports them.
+type TunnelUsage struct {
+	UsedMinutes      float64  `json:"usedMinutes"`
+	RemainingMinutes *float64 `json:"remainingMinutes"`
+	ResetsAt         string   `json:"resetsAt,omitempty"`
+}
+
+// RelayNotice is a server notice sent on the stream (event: notice), such as
+// the monthly quota running out or a plan change.
+type RelayNotice struct {
+	Code       string `json:"code"`
+	Plan       string `json:"plan,omitempty"`
+	Message    string `json:"message,omitempty"`
+	UpgradeURL string `json:"upgradeUrl,omitempty"`
+	ResetsAt   string `json:"resetsAt,omitempty"`
+	ExpiresAt  string `json:"expiresAt,omitempty"`
+}
+
+// QuotaError is a 429 from the relay that carries plan details, so callers
+// can tell the user how to upgrade instead of showing a bare status code.
+type QuotaError struct {
+	Message    string
+	UpgradeURL string
+	ResetsAt   string
+}
+
+func (e *QuotaError) Error() string {
+	msg := "MCP tunnel minutes for this month are used up"
+	if e.Message != "" && e.Message != "monthly minutes exhausted" {
+		msg = "MCP tunnel refused: " + e.Message
+	}
+	if e.UpgradeURL != "" {
+		msg += ". Upgrade at " + e.UpgradeURL
+	}
+	if e.ResetsAt != "" {
+		msg += ", or wait until " + e.ResetsAt
+	}
+	return msg
+}
+
+func (e *QuotaError) Unwrap() error { return statusError(http.StatusTooManyRequests) }
 
 // hostInfo is what the relay reports about this host so the owner can tell
 // tunnels apart in the dashboard (mcp.tjcoder.com): host name, the workspace
@@ -83,6 +136,13 @@ const (
 	RelayReconnected
 	// RelayConsumer: a request arrived from an opaque consumer id.
 	RelayConsumer
+	// RelayUsage: plan and monthly usage, when the tunnel opens and on any
+	// heartbeat that carries them.
+	RelayUsage
+	// RelayServerNotice: a notice from the relay (quota reached, plan changed).
+	RelayServerNotice
+	// RelayHeartbeat: a heartbeat succeeded; lets the UI refresh live counters.
+	RelayHeartbeat
 )
 
 type RelayEvent struct {
@@ -90,6 +150,13 @@ type RelayEvent struct {
 	Attempt    int
 	ConsumerID string
 	Err        error
+	// Set on RelayUsage. MonthlyMinutes is nil on uncapped plans.
+	Plan           string
+	MonthlyMinutes *int
+	Usage          *TunnelUsage
+	DashboardURL   string
+	// Set on RelayServerNotice.
+	Notice *RelayNotice
 }
 
 // Tunables (overridden in tests).
@@ -198,6 +265,19 @@ func (r *Relay) request(ctx context.Context, method, path, token string, body an
 		return nil, fmt.Errorf("relay connection failed")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusTooManyRequests {
+			var q struct {
+				Error      string `json:"error"`
+				UpgradeURL string `json:"upgradeUrl"`
+				ResetsAt   string `json:"resetsAt"`
+			}
+			_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&q)
+			resp.Body.Close()
+			if q.UpgradeURL != "" {
+				return nil, &QuotaError{Message: q.Error, UpgradeURL: q.UpgradeURL, ResetsAt: q.ResetsAt}
+			}
+			return nil, statusError(resp.StatusCode)
+		}
 		resp.Body.Close()
 		return nil, statusError(resp.StatusCode)
 	}
@@ -280,6 +360,13 @@ func (r *Relay) runSession(ctx context.Context, p Publication, announce func(Pub
 	// Sent with every heartbeat, so a reattached tunnel (and one opened by an
 	// older CLI) shows current details after the first beat.
 	host := r.hostInfo()
+	if p.Plan != "" || p.Usage != nil {
+		ev := RelayEvent{Kind: RelayUsage, Plan: p.Plan, Usage: p.Usage, DashboardURL: p.DashboardURL}
+		if p.Limits != nil {
+			ev.MonthlyMinutes = p.Limits.MonthlyMinutes
+		}
+		r.emit(ev)
+	}
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
@@ -292,10 +379,11 @@ func (r *Relay) runSession(ctx context.Context, p Publication, announce func(Pub
 			case <-tick.C:
 				c, stop := context.WithTimeout(runCtx, 10*time.Second)
 				v, err := r.request(c, "POST", path+"/heartbeat", p.RelayToken, host)
-				stop()
 				if err == nil {
-					v.Body.Close()
-				} else if errors.Is(err, statusError(http.StatusUnauthorized)) {
+					r.readHeartbeat(v)
+				}
+				stop()
+				if err != nil && errors.Is(err, statusError(http.StatusUnauthorized)) {
 					cancel(errSessionGone)
 					return
 				}
@@ -364,10 +452,26 @@ func (r *Relay) serve(ctx context.Context, path, token string, slots chan struct
 	defer idle.Stop()
 	scan := bufio.NewScanner(resp.Body)
 	scan.Buffer(make([]byte, 4096), MaxMessage+4096)
+	event := ""
 	for scan.Scan() {
 		idle.Reset(relayStreamIdle)
 		line := scan.Text()
+		if line == "" {
+			event = ""
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			continue
+		}
 		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		if event == "notice" {
+			var n RelayNotice
+			if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &n) == nil && n.Code != "" {
+				r.emit(RelayEvent{Kind: RelayServerNotice, Notice: &n})
+			}
 			continue
 		}
 		var msg struct {
@@ -421,4 +525,25 @@ func (r *Relay) reply(ctx context.Context, path, token, id string, body json.Raw
 	if v, err := r.request(c, "POST", path+"/responses/"+id, token, body); err == nil {
 		v.Body.Close()
 	}
+}
+
+// readHeartbeat closes a heartbeat response. A 204 carries nothing; a relay
+// that answers 200 with plan or usage JSON gets those passed on to the UI.
+func (r *Relay) readHeartbeat(v *http.Response) {
+	defer v.Body.Close()
+	ev := RelayEvent{Kind: RelayHeartbeat}
+	if v.StatusCode == http.StatusOK {
+		var b struct {
+			Plan   string             `json:"plan"`
+			Limits *PublicationLimits `json:"limits"`
+			Usage  *TunnelUsage       `json:"usage"`
+		}
+		if json.NewDecoder(io.LimitReader(v.Body, 4096)).Decode(&b) == nil && (b.Usage != nil || b.Plan != "") {
+			ev = RelayEvent{Kind: RelayUsage, Plan: b.Plan, Usage: b.Usage}
+			if b.Limits != nil {
+				ev.MonthlyMinutes = b.Limits.MonthlyMinutes
+			}
+		}
+	}
+	r.emit(ev)
 }

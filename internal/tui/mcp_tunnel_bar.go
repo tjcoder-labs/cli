@@ -66,7 +66,18 @@ func (a *App) refreshMCPTunnelBar() {
 			detail = "expires " + expiry.Local().Format("Jan 2 3:04 PM MST")
 		}
 	}
-	a.mcpURLHint.SetText(fmt.Sprintf("MCP TUNNEL · %s · F7 or /mcp tunnel %s · F8 or /mcp tunnel copy · %s", a.mcpTunnelStatus(), action, detail))
+	parts := []string{"MCP TUNNEL", a.mcpTunnelStatus()}
+	if usage := a.mcpTunnelUsage(); usage != "" {
+		parts = append(parts, usage)
+	}
+	if a.mcpTunnel.problem != "" {
+		parts = append(parts, "⚠ "+a.mcpTunnel.problem)
+	}
+	parts = append(parts, "F7 or /mcp tunnel "+action, "F8 or /mcp tunnel copy", "F9 or /upgrade plans")
+	if detail != "" {
+		parts = append(parts, detail)
+	}
+	a.mcpURLHint.SetText(strings.Join(parts, " · "))
 	a.mcpURLView.SetText(a.mcpDisplayedURL()).ScrollToBeginning()
 }
 
@@ -198,13 +209,18 @@ func (a *App) copyMCPTunnelLink() string {
 }
 
 func (a *App) handleMCPTunnelBarKey(event *tcell.EventKey) bool {
-	if !a.hasMCPTunnelBar() || (event.Key() != tcell.KeyF7 && event.Key() != tcell.KeyF8) {
+	if !a.hasMCPTunnelBar() {
 		return false
 	}
-	if event.Key() == tcell.KeyF7 {
+	switch event.Key() {
+	case tcell.KeyF7:
 		a.toggleMCPTunnelReveal()
-	} else {
+	case tcell.KeyF8:
 		a.copyMCPTunnelLink()
+	case tcell.KeyF9:
+		a.openMCPPlans()
+	default:
+		return false
 	}
 	return true
 }
@@ -218,6 +234,8 @@ func (a *App) scrubMCPTunnelLink() {
 		a.mcpTunnel.consumers = nil
 		a.mcpTunnel.inFlight = nil
 		a.mcpTunnel.reconnecting = false
+		a.mcpTunnel.problem = ""
+		a.mcpTunnel.usageAt = time.Time{}
 	}
 	if a.mcpURLView != nil {
 		a.mcpURLView.SetText("")
@@ -246,4 +264,113 @@ func (a *App) rebuildMCPTunnelBarLayout() {
 	if focus != nil {
 		a.focusOrQueue(focus)
 	}
+}
+
+// mcpPlansURL is where /upgrade and F9 go unless the relay names its own
+// page on the same site.
+const mcpPlansURL = "https://mcp.tjcoder.com/plans"
+
+// openMCPPlans opens the MCP plans page in the browser, never blocking the UI.
+func (a *App) openMCPPlans() {
+	target := mcpPlansURL
+	if a.mcpTunnel != nil && strings.HasPrefix(a.mcpTunnel.upgradeURL, "https://mcp.tjcoder.com/") {
+		target = a.mcpTunnel.upgradeURL
+	}
+	go func() { _ = openBrowser(target) }()
+	a.appendActivity("Opening " + target + " in your browser. If nothing opens, visit that address to manage your plan.")
+}
+
+// mcpTunnelUsage is "142 of 300 min" on capped plans and "unlimited" on
+// uncapped ones; empty until the relay has reported anything.
+func (a *App) mcpTunnelUsage() string {
+	t := a.mcpTunnel
+	if t == nil || !t.hasUsage {
+		return ""
+	}
+	if t.monthly == nil {
+		if t.plan != "" {
+			return "unlimited"
+		}
+		return fmt.Sprintf("%d min used", int(t.liveUsedMinutes(time.Now())))
+	}
+	return fmt.Sprintf("%d of %d min", int(t.liveUsedMinutes(time.Now())), *t.monthly)
+}
+
+// applyMCPUsage records plan and usage from the relay (tunnel open, or a
+// heartbeat that carries them).
+func (a *App) applyMCPUsage(t *interactiveMCPTunnel, ev mcpserver.RelayEvent) {
+	if ev.Plan != "" {
+		t.plan = ev.Plan
+		t.monthly = ev.MonthlyMinutes
+		t.hasUsage = true
+	}
+	if ev.Usage != nil {
+		t.usedMinutes = ev.Usage.UsedMinutes
+		t.usageAt = time.Now()
+		if t.reconnecting {
+			t.usageAt = time.Time{}
+		}
+		if ev.Usage.ResetsAt != "" {
+			t.resetsAt = ev.Usage.ResetsAt
+		}
+		t.hasUsage = true
+	}
+	if ev.DashboardURL != "" {
+		t.dashboardURL = ev.DashboardURL
+	}
+	a.checkMCPQuota(t)
+}
+
+// checkMCPQuota warns once in activity when a capped plan reaches 80%.
+func (a *App) checkMCPQuota(t *interactiveMCPTunnel) {
+	if t.monthly == nil || *t.monthly <= 0 || t.warnedQuota {
+		return
+	}
+	used := t.liveUsedMinutes(time.Now())
+	if used < 0.8*float64(*t.monthly) {
+		return
+	}
+	t.warnedQuota = true
+	a.appendActivity(fmt.Sprintf("MCP tunnel: %d of %d minutes used this month%s. When they run out the tunnel stops; F9 or /upgrade opens your plans.", int(used), *t.monthly, mcpResetSuffix(t.resetsAt)))
+}
+
+// handleMCPNotice shows a relay notice in the bar and in activity.
+func (a *App) handleMCPNotice(t *interactiveMCPTunnel, n *mcpserver.RelayNotice) {
+	if n == nil {
+		return
+	}
+	if n.UpgradeURL != "" {
+		t.upgradeURL = n.UpgradeURL
+	}
+	if n.ResetsAt != "" {
+		t.resetsAt = n.ResetsAt
+	}
+	if n.Plan != "" {
+		t.plan = n.Plan
+	}
+	switch n.Code {
+	case "monthly_minutes_exhausted":
+		t.problem = "quota reached" + mcpResetSuffix(t.resetsAt)
+		if t.monthly != nil {
+			t.usedMinutes = float64(*t.monthly)
+		}
+	case "plan_downgraded":
+		t.problem = "plan changed to " + n.Plan
+	default:
+		t.problem = strings.ReplaceAll(n.Code, "_", " ")
+	}
+	msg := n.Message
+	if msg == "" {
+		msg = t.problem
+	}
+	a.appendActivity("MCP tunnel: " + msg + " F9 or /upgrade opens your plans.")
+}
+
+// mcpResetSuffix is ", resets Jan 1" for an RFC 3339 time, else "".
+func mcpResetSuffix(at string) string {
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return ""
+	}
+	return ", resets " + t.Local().Format("Jan 2")
 }

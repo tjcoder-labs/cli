@@ -3,6 +3,28 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.310",
+      "date": "2026-12-21",
+      "title": "The MCP tunnel bar shows your monthly minutes and how to upgrade",
+      "summary": "The tunnel bar now shows connected minutes used out of your plan's monthly total (or unlimited), flags quota and plan problems instead of failing silently, and F9 or the new /upgrade command opens your plans at mcp.tjcoder.com.",
+      "changes": {
+        "added": [
+          {
+            "text": "The MCP tunnel bar shows minutes used this month, such as 142 of 300 min, or unlimited on uncapped plans.",
+            "details": "Uses the plan and usage the relay reports when the tunnel opens, and counts up while the stream is connected. A relay that returns usage on heartbeats keeps it exact."
+          },
+          {
+            "text": "Quota and plan notices from the relay now appear in the bar and the activity log, with a warning once at 80% of a capped plan.",
+            "details": "The CLI now reads the relay's notice events (monthly minutes exhausted, plan changed). Opening a tunnel when the month's minutes are used up shows the upgrade link and reset date instead of a bare HTTP 429."
+          },
+          {
+            "text": "New /upgrade command, and F9 while a tunnel is open, open your MCP plans at mcp.tjcoder.com.",
+            "details": "Only pages on mcp.tjcoder.com are opened."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.308",
       "date": "2026-12-20",
       "title": "MCP HTTP servers accept a bearer token and custom headers",
