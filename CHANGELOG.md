@@ -4,6 +4,17 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.307 — 2026-12-20
+
+**Tunnel calls that need you wait for the turn, and /reinvoke keeps the tunnel.** A sudo command or ask_user call that arrives over the tunnel during a running turn now waits for the turn to finish instead of failing, and /reinvoke reopens a running tunnel on the same link.
+
+### Fixed
+
+- MCP tunnel calls that need you now wait for the current turn instead of failing.
+  Sudo-bearing run_command and ask_user calls must not interleave their approval card with a running turn. They used to fail at once with 'interactive session is busy'. They now wait, re-checking every half second, and run as soon as the turn ends; the activity pane notes the wait. They give up only at the call's own deadline. Other tunnel calls already ran alongside a turn and still do.
+- /reinvoke keeps a running MCP tunnel.
+  The relaunched process used to come back without its tunnel, so consumers lost the connection until /mcp tunnel was run again. /reinvoke now saves the running tunnel and the new process reopens it, reattaching to the same link.
+
 ## 0.9.306 — 2026-12-20
 
 **What's New pane after each upgrade.** After an upgrade, the app opens a dismissible What's New pane built from the bundled release notes, once per version. /whatsnew shows it again at any time.

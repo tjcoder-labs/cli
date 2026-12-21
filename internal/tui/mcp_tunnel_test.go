@@ -202,11 +202,37 @@ func TestInteractiveMCPTunnelBusyAndCancellation(t *testing.T) {
 	if _, err := registry.Execute(ctx, "run_command", json.RawMessage(`{"command":"printf ok"}`), tools.ExecEnv{}); err != nil {
 		t.Fatalf("non-sudo run_command blocked while busy: %v", err)
 	}
-	// Sudo-bearing run_command is interactive and must be refused while busy.
-	if _, err := registry.Execute(ctx, "run_command", json.RawMessage(`{"command":"sudo printf no"}`), tools.ExecEnv{}); err == nil || !strings.Contains(err.Error(), "busy") {
+	// Sudo-bearing run_command is interactive: it waits for the turn and
+	// gives up with a busy error only at its own deadline.
+	short, cancelShort := context.WithTimeout(ctx, 1200*time.Millisecond)
+	_, err := registry.Execute(short, "run_command", json.RawMessage(`{"command":"sudo printf no"}`), tools.ExecEnv{})
+	cancelShort()
+	if err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Fatalf("sudo busy err=%v", err)
 	}
-	onLoop(t, a, func() { a.busy = false })
+	// An interactive call made during a turn proceeds once the turn ends.
+	askCtx, cancelAsk := context.WithCancel(ctx)
+	defer cancelAsk()
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := registry.Execute(askCtx, "ask_user", json.RawMessage(`{"question":"Later?","options":[{"label":"Yes"},{"label":"No"}]}`), tools.ExecEnv{})
+		waiting <- err
+	}()
+	time.Sleep(700 * time.Millisecond)
+	onLoop(t, a, func() {
+		if !strings.Contains(a.activityLogText(), "waits for the current turn") {
+			t.Fatal("waiting call not reported")
+		}
+		a.busy = false
+	})
+	waitFor(t, a, "queued MCP approval card", func() bool { return cardFocused(a) })
+	cancelAsk()
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queued interactive call never finished")
+	}
+	waitFor(t, a, "slot released after queued call", func() bool { return !a.mcpExecuting && !a.busy })
 	result := make(chan error, 1)
 	go func() {
 		_, err := registry.Execute(ctx, "ask_user", json.RawMessage(`{"question":"Confirm?","options":[{"label":"Yes"},{"label":"No"}]}`), tools.ExecEnv{})

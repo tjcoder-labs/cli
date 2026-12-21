@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -391,51 +392,84 @@ func (r *interactiveMCPRegistry) Execute(ctx context.Context, name string, args 
 		interactive bool
 	}
 	interactive := isInteractiveMCPTool(name, args)
-	out := make(chan reservation, 1)
-	r.app.postUI(func() {
-		if ctx.Err() != nil || r.ctx.Err() != nil {
-			out <- reservation{err: context.Canceled}
-			return
-		}
-		// Interactive tools (ask_user, sudo-bearing run_command, etc.) must
-		// not interleave their prompt/sudo card with an in-flight turn, so
-		// they reserve the same busy slot. Non-interactive tools run
-		// concurrently with whatever the session is doing.
-		if interactive && r.app.busy {
-			out <- reservation{err: fmt.Errorf("interactive session is busy; retry when its current turn finishes")}
-			return
-		}
-		if interactive {
-			r.app.busy = true
-			r.app.mcpExecuting = true
-		}
-		r.app.appendActivity("MCP consumer is calling " + tview.Escape(name) + "; any sudo approval is yours to grant or deny.")
-		if t := r.app.mcpTunnel; t != nil {
-			t.inFlight = append(t.inFlight, name)
-			r.app.refreshMCPTunnelBar()
-		}
-		out <- reservation{env: r.app.runner.ExecEnv(), interactive: interactive}
-	})
-	// Always observe the reservation result, even if cancellation races it; if it
-	// acquired the slot we must release it before allowing another agent turn.
-	var v reservation
-	select {
-	case v = <-out:
-	case <-r.ctx.Done():
-		go func() {
-			select {
-			case v := <-out:
-				if v.err == nil {
-					r.release(name, v.interactive)
-				}
-			case <-r.app.uiq.stopped:
+	waited := false
+	for {
+		out := make(chan reservation, 1)
+		r.app.postUI(func() {
+			if ctx.Err() != nil || r.ctx.Err() != nil {
+				out <- reservation{err: context.Canceled}
+				return
 			}
-		}()
-		return tools.Result{}, context.Canceled
+			// Interactive tools (ask_user, sudo-bearing run_command, etc.) must
+			// not interleave their prompt/sudo card with an in-flight turn, so
+			// they wait for the busy slot. Non-interactive tools run
+			// concurrently with whatever the session is doing.
+			if interactive && r.app.busy {
+				if !waited {
+					r.app.appendActivity("MCP consumer's " + tview.Escape(name) + " needs you; it waits for the current turn to finish.")
+				}
+				out <- reservation{err: errMCPSessionBusy}
+				return
+			}
+			if interactive {
+				r.app.busy = true
+				r.app.mcpExecuting = true
+			}
+			r.app.appendActivity("MCP consumer is calling " + tview.Escape(name) + "; any sudo approval is yours to grant or deny.")
+			if t := r.app.mcpTunnel; t != nil {
+				t.inFlight = append(t.inFlight, name)
+				r.app.refreshMCPTunnelBar()
+			}
+			out <- reservation{env: r.app.runner.ExecEnv(), interactive: interactive}
+		})
+		// Always observe the reservation result, even if cancellation races it; if it
+		// acquired the slot we must release it before allowing another agent turn.
+		var v reservation
+		select {
+		case v = <-out:
+		case <-r.ctx.Done():
+			go func() {
+				select {
+				case v := <-out:
+					if v.err == nil {
+						r.release(name, v.interactive)
+					}
+				case <-r.app.uiq.stopped:
+				}
+			}()
+			return tools.Result{}, context.Canceled
+		}
+		if errors.Is(v.err, errMCPSessionBusy) {
+			waited = true
+			select {
+			case <-time.After(mcpBusyPoll):
+				continue
+			case <-ctx.Done():
+				return tools.Result{}, fmt.Errorf("interactive session stayed busy until the call's deadline; retry when its current turn finishes")
+			case <-r.ctx.Done():
+				return tools.Result{}, context.Canceled
+			}
+		}
+		if v.err != nil {
+			return tools.Result{}, v.err
+		}
+		return r.run(ctx, name, args, v.env, v.interactive)
 	}
-	if v.err != nil {
-		return tools.Result{}, v.err
-	}
+}
+
+// errMCPSessionBusy marks an interactive MCP call that must wait for the
+// session's running turn.
+var errMCPSessionBusy = errors.New("interactive session is busy")
+
+// mcpBusyPoll is how often a waiting interactive MCP call re-checks the turn.
+var mcpBusyPoll = 500 * time.Millisecond
+
+// run executes a reserved MCP call and releases its slot.
+func (r *interactiveMCPRegistry) run(ctx context.Context, name string, args json.RawMessage, env tools.ExecEnv, interactive bool) (tools.Result, error) {
+	v := struct {
+		env         tools.ExecEnv
+		interactive bool
+	}{env, interactive}
 	defer r.release(name, v.interactive)
 	if err := ctx.Err(); err != nil {
 		return tools.Result{}, err

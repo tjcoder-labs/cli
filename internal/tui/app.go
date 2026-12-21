@@ -774,6 +774,7 @@ func (a *App) Run() error {
 	defer stopBackground()
 	a.startBackground(bgCtx)
 	a.submitAfterReinvoke()
+	a.reopenTunnelAfterReinvoke()
 	if a.startupTunnel != nil {
 		a.postUI(a.runStartupTunnel)
 	}

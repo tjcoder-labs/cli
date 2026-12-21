@@ -115,6 +115,14 @@ func (a *App) runReinvoke(parts []string) {
 			// Small delay lets the terminal restore before exec.
 			time.Sleep(100 * time.Millisecond)
 			env := append(os.Environ(), reinvokePromptEnv+"="+reinvokeContinuePrompt)
+			// Keep a running MCP tunnel across the restart: save it so the
+			// new process reattaches to the same link, and tell it to reopen.
+			if t := a.mcpTunnel; t != nil && t.ready && !t.stopping {
+				if t.publication.ID != "" {
+					_ = a.saveMCPTunnel(t.publication)
+				}
+				env = append(env, reinvokeTunnelEnv+"=1")
+			}
 			if err := syscall.Exec(nextExe, os.Args, env); err != nil {
 				// Exec failed: fall back to spawning a child.
 				fmt.Fprintf(os.Stderr, "reinvoke: exec failed (%v); starting new process\n", err)
@@ -134,6 +142,22 @@ func (a *App) runReinvoke(parts []string) {
 // submitAfterReinvoke consumes a one-shot handoff left by the previous
 // process. It queues normal submission until the UI event loop is ready;
 // existing busy/steering behavior keeps it single-flight.
+// reinvokeTunnelEnv tells the relaunched process to reopen the MCP tunnel
+// that was running before /reinvoke.
+const reinvokeTunnelEnv = "CODER_REINVOKE_MCP_TUNNEL"
+
+// reopenTunnelAfterReinvoke consumes reinvokeTunnelEnv and schedules the
+// tunnel to reopen (reattaching to the saved link) once the UI is up.
+func (a *App) reopenTunnelAfterReinvoke() {
+	if os.Getenv(reinvokeTunnelEnv) == "" {
+		return
+	}
+	_ = os.Unsetenv(reinvokeTunnelEnv)
+	if a.startupTunnel == nil {
+		a.startupTunnel = &startupMCPTunnel{}
+	}
+}
+
 func (a *App) submitAfterReinvoke() {
 	prompt := strings.TrimSpace(os.Getenv(reinvokePromptEnv))
 	if prompt == "" {

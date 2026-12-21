@@ -2,6 +2,43 @@
 
 Open, tracked work items for Coder CLI. Each entry: status, problem, proposal, acceptance. Remove or mark done when shipped.
 
+## Tunnel monitor: a TUI model that narrates and reviews MCP tunnel work (experimental)
+
+Status: idea, parked until after the next release · Area: `/mcp tunnel` · Requested by TJ, 2026-12-20
+Branch: do this on its own experimental branch, not on the release branch.
+
+### Problem
+
+While Claude, ChatGPT or Grok drives this machine through a tunnel, the owner sees a
+stream of tool calls but no plain-language picture of what the consuming agent is
+doing or why.
+
+### Proposal
+
+- A subcommand such as `/mcp tunnel monitor` (or `summarize`) hands the tunnel's live
+  activity (tool names, arguments within the --show-commands redaction rules,
+  results by size) to one of the TUI's own provider models.
+- That model leaves short running commentary in the activity pane, for example:
+  "Grok is inspecting the home directory and looking for files over a certain size",
+  or "Claude is reviewing code in the CLI directory and editing the file that holds
+  the version in its configuration".
+- Later stage: the user can ask the TUI model directly, for example "review Claude's
+  work in the current directory", so it observes, critiques, and possibly interacts
+  with the consuming agent through the tunnel (for example by answering its
+  ask_user calls or flagging risky commands before approval).
+
+### Open questions
+
+- Cost and rate: summarise per call, per batch, or on a timer.
+- Privacy: what the monitor model may see (secrets redaction, file bodies).
+- Interaction: whether the monitor may reply to the consuming agent, and how the
+  owner stays in control of approvals.
+
+### Acceptance
+
+- Off by default; one command turns it on and off.
+- Commentary never includes secret-looking values and never approves anything itself.
+
 ## Flag to show full tool calls in the MCP tunnel activity log
 
 Status: done (2026-12-20) · Area: `coder mcp tunnel` · Requested by TJ, 2026-12-20
