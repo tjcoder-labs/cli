@@ -4,6 +4,22 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.305 — 2026-12-20
+
+**coder mcp tunnel opens the app and signs you in.** On a terminal, coder mcp tunnel now opens the interactive app, shows the sign-in form if you are not signed in yet, and opens the tunnel as soon as you are. --headless keeps the old background tunnel and is chosen automatically when there is no terminal.
+
+### Added
+
+- coder mcp tunnel opens the interactive app and signs you in first when needed.
+  A first run of npx @tjcoder/cli mcp tunnel no longer stops with 'sign in with /login first': the sign-in form (email link and code, like /login) opens, and the tunnel starts once sign-in succeeds. --save saves the link as soon as the tunnel is ready. In the app, sudo goes through the usual approval prompt.
+- coder mcp tunnel --headless runs the tunnel without the app.
+  Activity goes to stderr, a prior /login is required and sudo is denied, as before. It is chosen automatically when stderr is not a terminal. Piped stdin or stdout still selects the local MCP server. --show-commands applies to headless tunnels.
+
+### Fixed
+
+- /mcp tunnel lists its subcommands before you type a space, with stop first.
+  Typing /mcp tunnel now shows stop, show, hide, copy and save straight away; stop comes first so it stays visible on narrow terminals.
+
 ## 0.9.304 — 2026-12-20
 
 **MCP tunnels reconnect on their own, stay responsive, and show where they run.** Tunnels now recover from sleep, network changes and outages without restarting the CLI, calls no longer queue behind one slow command, a saved tunnel survives exit and reattaches to the same URL, each tunnel reports its host name and folder to the dashboard, and --show-commands prints full tool calls in the activity log.
