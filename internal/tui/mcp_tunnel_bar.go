@@ -34,8 +34,54 @@ func (a *App) hasMCPTunnelBar() bool {
 	return a.mcpTunnel != nil && !a.mcpTunnel.stopping && a.mcpTunnel.url != ""
 }
 
+// mcpBlockedNotice is shown in the tunnel bar when the relay refused to open
+// a tunnel (monthly minutes used up, or the plan does not allow another one).
+type mcpBlockedNotice struct {
+	message    string
+	resetsAt   string
+	upgradeURL string
+}
+
+// showMCPBar is true while the bar has something to show: a live tunnel, or a
+// refused start that the user should see until they act on it.
+func (a *App) showMCPBar() bool {
+	return a.hasMCPTunnelBar() || (a.mcpBlocked != nil && a.mcpTunnel == nil)
+}
+
+// setMCPBlocked pins a refused-start notice in the tunnel bar.
+func (a *App) setMCPBlocked(n *mcpBlockedNotice) {
+	a.mcpBlocked = n
+	a.refreshMCPTunnelBar()
+	a.rebuildMCPTunnelBarLayout()
+}
+
+// clearMCPBlocked removes a refused-start notice from the bar.
+func (a *App) clearMCPBlocked() {
+	if a.mcpBlocked == nil {
+		return
+	}
+	a.mcpBlocked = nil
+	if !a.hasMCPTunnelBar() {
+		a.clearMCPTunnelBar()
+	}
+}
+
+func (b *mcpBlockedNotice) line() string {
+	msg := b.message
+	if msg == "" {
+		msg = "Your MCP tunnel minutes for this month are used up."
+	}
+	if reset := mcpResetSuffix(b.resetsAt); reset != "" {
+		msg = strings.TrimSuffix(msg, ".") + reset + "."
+	}
+	return msg + " Upgrade to keep your tunnel open: F9 or /upgrade."
+}
+
 func (a *App) mcpDisplayedURL() string {
 	if !a.hasMCPTunnelBar() {
+		if a.showMCPBar() {
+			return a.mcpBlocked.line()
+		}
 		return ""
 	}
 	if a.mcpTunnel.revealed {
@@ -45,7 +91,7 @@ func (a *App) mcpDisplayedURL() string {
 }
 
 func (a *App) refreshMCPTunnelBar() {
-	if !a.hasMCPTunnelBar() {
+	if !a.showMCPBar() {
 		return
 	}
 	if a.mcpURLView == nil {
@@ -54,6 +100,16 @@ func (a *App) refreshMCPTunnelBar() {
 		a.mcpURLHint.SetBorderPadding(1, 0, promptTextInset, promptTextInset)
 		a.mcpURLView.SetBorderPadding(0, 1, promptTextInset, promptTextInset)
 	}
+	if !a.hasMCPTunnelBar() {
+		// Refused start: the reason, and how to fix it, in place of the link.
+		a.mcpURLView.SetWrap(true).SetWordWrap(true)
+		a.mcpURLView.SetTextColor(a.palette.Lavender).SetBackgroundColor(a.palette.BgInput)
+		a.mcpURLHint.SetTextColor(a.palette.TextDim).SetBackgroundColor(a.palette.BgInput)
+		a.mcpURLHint.SetText(strings.Join([]string{"MCP TUNNEL", "⚠ not started", "F9 or /upgrade plans", "/mcp tunnel stop dismisses"}, " · "))
+		a.mcpURLView.SetText(a.mcpDisplayedURL()).ScrollToBeginning()
+		return
+	}
+	a.mcpURLView.SetWordWrap(false)
 	a.mcpURLView.SetTextColor(a.palette.Lavender).SetBackgroundColor(a.palette.BgInput)
 	a.mcpURLHint.SetTextColor(a.palette.TextDim).SetBackgroundColor(a.palette.BgInput)
 	action := "show"
@@ -109,7 +165,7 @@ func (a *App) mcpTunnelStatus() string {
 func (a *App) newInputDock() *tview.Flex {
 	dock := tview.NewFlex().SetDirection(tview.FlexRow)
 	dock.SetBackgroundColor(a.palette.BgRoot)
-	if a.hasMCPTunnelBar() {
+	if a.showMCPBar() {
 		a.refreshMCPTunnelBar()
 		content := tview.NewFlex().SetDirection(tview.FlexRow).
 			AddItem(a.mcpURLHint, 2, 0, false).
@@ -130,7 +186,7 @@ func (a *App) newInputDock() *tview.Flex {
 }
 
 func (a *App) mcpTunnelBarHeight() int {
-	if !a.hasMCPTunnelBar() {
+	if !a.showMCPBar() {
 		return 0
 	}
 	width := 80
@@ -158,7 +214,7 @@ func (a *App) inputDockHeight() int { return inputRowHeight + a.mcpTunnelBarHeig
 func (a *App) beforeDraw(screen tcell.Screen) bool {
 	a.terminalScreen = screen
 	if a.inputDock != nil && a.rootFlex != nil {
-		if a.mcpURLBar != nil && a.hasMCPTunnelBar() {
+		if a.mcpURLBar != nil && a.showMCPBar() {
 			a.inputDock.ResizeItem(a.mcpURLBar, a.mcpTunnelBarHeight(), 0)
 		}
 		if root, ok := a.rootFlex.(*tview.Flex); ok {
@@ -210,6 +266,10 @@ func (a *App) copyMCPTunnelLink() string {
 
 func (a *App) handleMCPTunnelBarKey(event *tcell.EventKey) bool {
 	if !a.hasMCPTunnelBar() {
+		if a.showMCPBar() && event.Key() == tcell.KeyF9 {
+			a.openMCPPlans()
+			return true
+		}
 		return false
 	}
 	switch event.Key() {
@@ -275,6 +335,8 @@ func (a *App) openMCPPlans() {
 	target := mcpPlansURL
 	if a.mcpTunnel != nil && strings.HasPrefix(a.mcpTunnel.upgradeURL, "https://mcp.tjcoder.com/") {
 		target = a.mcpTunnel.upgradeURL
+	} else if a.mcpBlocked != nil && strings.HasPrefix(a.mcpBlocked.upgradeURL, "https://mcp.tjcoder.com/") {
+		target = a.mcpBlocked.upgradeURL
 	}
 	go func() { _ = openBrowser(target) }()
 	a.appendActivity("Opening " + target + " in your browser. If nothing opens, visit that address to manage your plan.")

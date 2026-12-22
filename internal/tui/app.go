@@ -311,6 +311,9 @@ type App struct {
 	lastTurnPrompt string
 	mcpClient      *mcp.Client
 	mcpTunnel      *interactiveMCPTunnel
+	// mcpBlocked keeps the tunnel bar up with a quota or plan notice after the
+	// relay refused to open a tunnel, so the reason is not lost in activity.
+	mcpBlocked *mcpBlockedNotice
 	// mcpTunnelStart, when set, replaces the live relay (tests only).
 	mcpTunnelStart mcpTunnelStartFunc
 	// startupTunnel is set by `coder mcp tunnel`: open a tunnel (signing in

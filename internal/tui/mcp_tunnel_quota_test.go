@@ -71,3 +71,37 @@ func TestMCPTunnelF9OpensPlans(t *testing.T) {
 		t.Fatal("F9 did not open the plans page")
 	}
 }
+
+func TestMCPTunnelBarShowsRefusedStartForQuota(t *testing.T) {
+	old := openBrowser
+	openBrowser = func(string) error { return nil }
+	t.Cleanup(func() { openBrowser = old })
+	a := newTestApp(t)
+	a.setMCPBlocked(&mcpBlockedNotice{
+		message:    quotaMessage(&mcpserver.QuotaError{Message: "monthly minutes exhausted"}),
+		resetsAt:   "2027-01-01T00:00:00Z",
+		upgradeURL: "https://mcp.tjcoder.com/plans",
+	})
+	if !a.showMCPBar() || a.hasMCPTunnelBar() {
+		t.Fatal("a refused start should show the bar without a live tunnel")
+	}
+	if a.mcpTunnelBarHeight() == 0 {
+		t.Fatal("bar should reserve rows")
+	}
+	text := a.mcpURLView.GetText(true)
+	for _, want := range []string{"minutes for this month are used up", "resets", "F9 or /upgrade"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("bar text %q missing %q", text, want)
+		}
+	}
+	if !strings.Contains(a.mcpURLHint.GetText(true), "not started") {
+		t.Fatalf("hint %q should say the tunnel did not start", a.mcpURLHint.GetText(true))
+	}
+	if !a.handleMCPTunnelBarKey(tcell.NewEventKey(tcell.KeyF9, 0, tcell.ModNone)) {
+		t.Fatal("F9 should open plans from the refused-start bar")
+	}
+	a.handleMCPTunnelStop()
+	if a.showMCPBar() {
+		t.Fatal("/mcp tunnel stop should dismiss the notice")
+	}
+}

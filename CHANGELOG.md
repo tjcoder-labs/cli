@@ -4,6 +4,28 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.311 — 2026-12-22
+
+**The tunnel bar tells you when your minutes are used up.** If the relay refuses to open a tunnel because your monthly minutes are used up, the tunnel bar now stays up with the reason, when your minutes reset, and F9 or /upgrade to open your plans. /mcp tunnel stop dismisses it.
+
+### Fixed
+
+- When your monthly MCP tunnel minutes are used up, starting a tunnel now keeps the tunnel bar up with the reason, the reset date and F9 or /upgrade.
+  Covers /mcp tunnel and coder mcp tunnel --save. Before, the refusal only appeared as one line in the activity log. /mcp tunnel stop dismisses the notice.
+
+## 0.9.310 — 2026-12-21
+
+**The MCP tunnel bar shows your monthly minutes and how to upgrade.** The tunnel bar now shows connected minutes used out of your plan's monthly total (or unlimited), flags quota and plan problems instead of failing silently, and F9 or the new /upgrade command opens your plans at mcp.tjcoder.com.
+
+### Added
+
+- The MCP tunnel bar shows minutes used this month, such as 142 of 300 min, or unlimited on uncapped plans.
+  Uses the plan and usage the relay reports when the tunnel opens, and counts up while the stream is connected. A relay that returns usage on heartbeats keeps it exact.
+- Quota and plan notices from the relay now appear in the bar and the activity log, with a warning once at 80% of a capped plan.
+  The CLI now reads the relay's notice events (monthly minutes exhausted, plan changed). Opening a tunnel when the month's minutes are used up shows the upgrade link and reset date instead of a bare HTTP 429.
+- New /upgrade command, and F9 while a tunnel is open, open your MCP plans at mcp.tjcoder.com.
+  Only pages on mcp.tjcoder.com are opened.
+
 ## 0.9.308 — 2026-12-20
 
 **MCP HTTP servers accept a bearer token and custom headers.** /mcp add now takes --bearer and --header flags for HTTP MCP servers, so integrations like Heygen that require an Authorization header can connect without editing JSON config.

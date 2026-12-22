@@ -161,6 +161,7 @@ func (a *App) handleMCPTunnel(args []string) {
 		a.appendActivity("An MCP tunnel is already running or stopping. Use /mcp tunnel stop to revoke it.")
 		return
 	}
+	a.clearMCPBlocked()
 	key := auth.ResolveErgoToken()
 	if key == "" {
 		a.appendActivity("Run /login first, then /mcp tunnel. Standalone: coder mcp tunnel (sudo denied).")
@@ -244,6 +245,11 @@ func (a *App) handleMCPTunnelSave() {
 
 func (a *App) handleMCPTunnelStop() {
 	if a.mcpTunnel == nil {
+		if a.mcpBlocked != nil {
+			a.clearMCPBlocked()
+			a.appendActivity("Dismissed the MCP tunnel notice.")
+			return
+		}
 		a.appendActivity("No MCP tunnel is running.")
 		return
 	}
@@ -335,7 +341,11 @@ func (a *App) runMCPTunnel(ctx context.Context, tunnel *interactiveMCPTunnel, ru
 			}
 			a.clearMCPTunnelBar()
 			a.mcpTunnel = nil
-			if err != nil && !wasCanceled {
+			var quota *mcpserver.QuotaError
+			if err != nil && !wasCanceled && errors.As(err, &quota) {
+				a.appendActivity("MCP tunnel not started: " + tview.Escape(quota.Error()) + ". F9 or /upgrade opens your plans.")
+				a.setMCPBlocked(&mcpBlockedNotice{message: quotaMessage(quota), resetsAt: quota.ResetsAt, upgradeURL: quota.UpgradeURL})
+			} else if err != nil && !wasCanceled {
 				a.appendActivity("MCP tunnel failed: " + tview.Escape(err.Error()))
 				if errorsIsSessionGone(err) {
 					a.clearMCPTunnel()
@@ -581,4 +591,18 @@ func stripMCPSudoDecision(text string) string {
 		return rest
 	}
 	return text
+}
+
+// quotaMessage turns the relay's refusal into one plain sentence for the bar.
+func quotaMessage(q *mcpserver.QuotaError) string {
+	switch {
+	case q.Message == "" || q.Message == "monthly minutes exhausted":
+		return "Your MCP tunnel minutes for this month are used up."
+	default:
+		m := strings.TrimSpace(q.Message)
+		if len(m) > 0 {
+			m = strings.ToUpper(m[:1]) + m[1:]
+		}
+		return strings.TrimSuffix(m, ".") + "."
+	}
 }
