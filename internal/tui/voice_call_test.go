@@ -292,3 +292,32 @@ esac
 		return !a.voice.Listening && a.voice.passCancel == nil
 	})
 }
+
+// A sentence cut off by a short pause is sent whole, and one that never gets
+// its end is sent as it is.
+func TestCutOffSentenceIsSentWhole(t *testing.T) {
+	old := unfinishedWait
+	unfinishedWait = 300 * time.Millisecond
+	t.Cleanup(func() { unfinishedWait = old })
+	a, _ := startSimApp(t)
+	_, dir := fakeVoice(t, "")
+	script := `#!/bin/sh
+n=$(cat "` + dir + `/n" 2>/dev/null || echo 0); echo $((n+1)) > "` + dir + `/n"
+case $n in
+0) echo "/zzadd a task for";;
+1) echo "voice calls";;
+2) echo "/zzand then the";;
+*) sleep 5;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "termux-speech-to-text"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	onLoop(t, a, func() { a.startVoiceInput() })
+	var log string
+	waitVoice(t, "both messages", func() bool {
+		onLoop(t, a, func() { log = strings.Join(strings.Fields(a.activity.GetText(true)), " ") })
+		return strings.Contains(log, "Heard: /zzadd a task for voice calls") && strings.Contains(log, "Heard: /zzand then the")
+	})
+	a.stopVoiceInput(false)
+}

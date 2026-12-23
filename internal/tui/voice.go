@@ -40,6 +40,10 @@ type VoiceState struct {
 	turn         *voiceTurn
 	workingAt    time.Time
 
+	// lastWorkCue stamps when the working cue last sounded, so it stays
+	// infrequent during long tool work.
+	lastWorkCue time.Time
+
 	// speech stops the speaker; speechID tells a stopped one that another has
 	// taken over.
 	speech   context.CancelFunc
@@ -212,6 +216,7 @@ func (a *App) resetVoiceTurn() {
 func (a *App) flushVoiceSpeech() {
 	a.endVoiceTurn()
 	a.voice.mu.Lock()
+	speaking := a.voice.speech != nil
 	raw, opened := a.voice.buf.String(), a.voice.stepSaid
 	quiet := !a.voice.Enabled || a.voice.hushed
 	a.voice.mu.Unlock()
@@ -223,6 +228,11 @@ func (a *App) flushVoiceSpeech() {
 		a.say(false, lines...)
 	}
 	a.resetVoiceTurn()
+	// With nothing to say, the tone is the only sign that the turn is over.
+	// Otherwise it follows the last sentence; see cueYourTurn.
+	if !speaking {
+		a.playCue(cueDone)
+	}
 }
 
 // nativeSpeechScript speaks one utterance, or lists installed voices when

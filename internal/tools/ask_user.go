@@ -46,6 +46,12 @@ const AskUserHeadlessGuidance = `- This session is non-interactive: ask_user alw
 // because the user sent a new (steering) message instead of answering.
 var ErrSteered = errors.New("prompt interrupted by a new user message")
 
+// ErrPromptDeferred is returned by a relay Prompter when the caller is
+// not the user's own agent. A delegated specialist must never mount a
+// card of its own: the question goes back to the coordinator, which
+// either answers it from what the user already said or relays it.
+var ErrPromptDeferred = errors.New("prompt deferred to the coordinator")
+
 // askOption accepts either "label" or {"label": …, "description": …}.
 type askOption struct {
 	Label       string `json:"label"`
@@ -202,6 +208,19 @@ func (t askUserTool) Execute(ctx context.Context, raw json.RawMessage, env ExecE
 	}
 	ans, err := env.Prompter.Ask(ctx, req)
 	switch {
+	case errors.Is(err, ErrPromptDeferred):
+		// A delegated specialist asked something only the user can
+		// answer. Do not guess and do not re-ask: end the turn and
+		// report the question so the coordinator can relay it. Set a
+		// structured flag on the specialist's state so the coordinator
+		// detects the suspension without parsing the report text.
+		if env.SessionState != nil {
+			env.SessionState.NeedsUser = deferredResult(req)
+		}
+		return Result{
+			Content: deferredResult(req),
+			Preview: "ask_user: deferred to coordinator",
+		}, nil
 	case errors.Is(err, ErrSteered), err != nil && errors.Is(context.Cause(ctx), ErrSteered):
 		return Result{Content: AskInterrupted, Preview: "ask_user: interrupted by a new message"}, nil
 	case err != nil && ctx.Err() != nil:
@@ -211,6 +230,33 @@ func (t askUserTool) Execute(ctx context.Context, raw json.RawMessage, env ExecE
 	}
 	content := FormatAskAnswer(req, ans)
 	return Result{Content: content, Preview: preview(content)}, nil
+}
+
+// deferredResult is the ask_user result for a delegated specialist: the
+// question is not lost, it is carried back to the coordinator verbatim,
+// options included, so the coordinator can relay it unchanged.
+func deferredResult(req PromptRequest) string {
+	var b strings.Builder
+	b.WriteString("NEEDS-USER: only the user can answer this. Do not guess. ")
+	b.WriteString("End your turn and report this question so the coordinator can ask them.\n")
+	label := req.Title
+	if label != "" {
+		fmt.Fprintf(&b, "Header: %s\n", label)
+	}
+	if req.Detail != "" {
+		fmt.Fprintf(&b, "Detail: %s\n", req.Detail)
+	}
+	fmt.Fprintf(&b, "Question: %s\n", req.Question)
+	for i, opt := range req.Options {
+		fmt.Fprintf(&b, "  %d) %s\n", i+1, opt)
+	}
+	if len(req.Options) == 0 {
+		b.WriteString("  (free-text answer expected)\n")
+	}
+	if req.Kind == PromptAuthorization {
+		b.WriteString("Kind: authorization (nothing is approved yet)\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // unavailableResult is the result when nobody can answer req.

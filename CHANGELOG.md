@@ -4,6 +4,34 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.330 — 2026-12-23
+
+**Voice cues that ring true.** Voice call sound cues are hand-picked recordings, and they play in the right order so the listening tone is never swallowed by the microphone.
+
+### Changed
+
+- Voice call sound cues are now hand-picked recordings instead of synthesized tones.
+  The six cues are embedded mono WAV recordings chosen by ear, so every call sounds exactly as intended.
+- The listening cue now finishes before the microphone opens, so it is never cut off.
+  On Android the speech recognizer ducks other audio as it starts; the cue is played out first, then the microphone opens.
+
+## 0.9.329 — 2026-12-23
+
+**Sound cues for voice calls.** Short tones tell you when it is your turn, and a pause in the middle of a sentence no longer sends half of it.
+
+### Added
+
+- Voice calls play short tones: your turn, heard you, working, done, error, and a question that needs you. (`/config`)
+  Sound cues on a call in /config turns them off.
+
+### Changed
+
+- The voice has more of its ship's computer manner.
+
+### Fixed
+
+- A sentence that stops at a word like "for" or "and" waits up to four seconds for the rest, instead of being sent in two halves.
+
 ## 0.9.328 — 2026-12-23
 
 **A voice that keeps up.** Voice replies start seconds sooner, long jobs come with short spoken updates, and the voice has some character.

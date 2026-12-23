@@ -101,6 +101,7 @@ func (a *App) speechLoop(ctx context.Context, id int) {
 			a.voice.mu.Unlock()
 			if spoke {
 				a.duckMusic(false, listening)
+				a.cueYourTurn()
 			}
 			return
 		}
@@ -302,5 +303,6 @@ func (a *App) onBargeIn() {
 	a.voice.hushed = true
 	a.voice.mu.Unlock()
 	a.stopTTS()
+	a.cueYourTurn()
 	a.appendActivity("Stopped talking")
 }

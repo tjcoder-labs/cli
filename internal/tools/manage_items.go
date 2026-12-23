@@ -3,6 +3,7 @@ package tools
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/tjcoder-labs/cli/internal/session"
 	"github.com/tjcoder-labs/cli/internal/tracking"
@@ -14,6 +15,11 @@ import (
 type ManageItems struct {
 	trackerRegistry *tracking.Registry
 	sessionState    *session.State // Pointer to allow mutations
+	// sessionPath, when non-empty, is the on-disk session.json. It makes the
+	// on-disk copy the source of truth: reads reload from disk first, and
+	// writes save the merged result back immediately, so a tools-only
+	// connector never clobbers a running TUI's edits and vice versa.
+	sessionPath string
 }
 
 // NewManageItems creates a new item management tool.
@@ -22,6 +28,47 @@ func NewManageItems(registry *tracking.Registry, sessionState *session.State) *M
 		trackerRegistry: registry,
 		sessionState:    sessionState,
 	}
+}
+
+// WithSessionPath sets the session.json path this tool reloads from and saves
+// to. Without it the tool only mutates the in-memory pointer and the caller is
+// responsible for persisting.
+func (m *ManageItems) WithSessionPath(path string) *ManageItems {
+	m.sessionPath = path
+	return m
+}
+
+// reload refreshes the tracked slices from disk so a read or write always sees
+// the latest copy another process may have saved. Only tasks, memories,
+// articles, background jobs and tombstones are touched: history, transcript
+// and reasoning are owned by the running turn and must not be overwritten.
+func (m *ManageItems) reload() {
+	if m.sessionPath == "" {
+		return
+	}
+	disk, exists, err := session.LoadFile(m.sessionPath)
+	if err != nil || !exists {
+		return
+	}
+	cur := *m.sessionState
+	deletedTasks := session.UnionTombstones(disk.DeletedTasks, cur.DeletedTasks)
+	deletedMemories := session.UnionTombstones(disk.DeletedMemories, cur.DeletedMemories)
+	cur.Tasks = session.MergeTasks(disk.Tasks, cur.Tasks, deletedTasks)
+	cur.Memories = session.MergeMemories(disk.Memories, cur.Memories, deletedMemories)
+	cur.Articles = session.MergeArticles(disk.Articles, cur.Articles)
+	cur.BackgroundJobs = session.MergeBackgroundJobs(disk.BackgroundJobs, cur.BackgroundJobs)
+	cur.DeletedTasks = deletedTasks
+	cur.DeletedMemories = deletedMemories
+	*m.sessionState = cur
+}
+
+// persist writes the tracked slices back to disk, merged by id with whatever is
+// already there, so this writer never overwrites another's edits or deletes.
+func (m *ManageItems) persist() error {
+	if m.sessionPath == "" {
+		return nil
+	}
+	return session.MergeItemsSave(m.sessionPath, *m.sessionState)
 }
 
 // Name returns the tool name.
@@ -94,6 +141,10 @@ func (m *ManageItems) Call(args map[string]interface{}) (string, error) {
 	if typeName == "" {
 		return "", fmt.Errorf("type is required")
 	}
+
+	// The on-disk copy is the source of truth: refresh before any read or
+	// write so this call sees edits another process (the TUI) just saved.
+	m.reload()
 
 	tracker := m.trackerRegistry.Get(typeName)
 	if tracker == nil {
@@ -200,8 +251,11 @@ func (m *ManageItems) handleCreate(tracker tracking.Tracker, args map[string]int
 		return "", err
 	}
 
-	// Persist the updated state
+	// Persist the updated state immediately, merged with the on-disk copy.
 	*m.sessionState = newState
+	if err := m.persist(); err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("Created %s: %s", tracker.Type(), tracker.Format(obj)), nil
 }
@@ -255,8 +309,11 @@ func (m *ManageItems) handleUpdate(tracker tracking.Tracker, args map[string]int
 		return "", err
 	}
 
-	// Persist the updated state
+	// Persist the updated state immediately, merged with the on-disk copy.
 	*m.sessionState = newState
+	if err := m.persist(); err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("Updated %s: %s", tracker.Type(), tracker.Format(obj)), nil
 }
@@ -275,8 +332,31 @@ func (m *ManageItems) handleDelete(tracker tracking.Tracker, args map[string]int
 		return "", fmt.Errorf("%s not found", tracker.Type())
 	}
 
-	// Persist the updated state
+	// Persist the updated state immediately, merged with the on-disk copy.
+	// Record a tombstone so a stale copy elsewhere cannot resurrect the item.
 	*m.sessionState = newState
+	m.recordTombstone(tracker.Type(), id)
+	if err := m.persist(); err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("Deleted %s %s", tracker.Type(), id), nil
+}
+
+// recordTombstone notes an id deleted at the current time so merges can keep
+// the delete even when another writer holds a stale copy that still lists it.
+func (m *ManageItems) recordTombstone(typeName, id string) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	switch typeName {
+	case "task":
+		if m.sessionState.DeletedTasks == nil {
+			m.sessionState.DeletedTasks = map[string]string{}
+		}
+		m.sessionState.DeletedTasks[id] = now
+	case "memory":
+		if m.sessionState.DeletedMemories == nil {
+			m.sessionState.DeletedMemories = map[string]string{}
+		}
+		m.sessionState.DeletedMemories[id] = now
+	}
 }

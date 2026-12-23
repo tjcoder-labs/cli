@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -2819,6 +2820,11 @@ func (a *App) openConfigModal() {
 		work.VoiceNoAutoSubmit = !checked
 	})
 
+	// --- Voice sound cues ---
+	form.AddCheckbox("Sound cues on a call", !work.VoiceNoCues, func(checked bool) {
+		work.VoiceNoCues = !checked
+	})
+
 	// --- Voice name (macOS say voice) ---
 	//
 	// Building this list shells out to `swift`, which can take seconds, so it
@@ -3357,6 +3363,10 @@ func (a *App) deleteSelectedMemory() {
 		return
 	}
 	a.sessionState = newState
+	if a.sessionState.DeletedMemories == nil {
+		a.sessionState.DeletedMemories = map[string]string{}
+	}
+	a.sessionState.DeletedMemories[mem.ID] = time.Now().UTC().Format(time.RFC3339)
 	a.saveSession()
 	a.appendActivity(fmt.Sprintf("Removed memory: %s", mem.Title))
 	a.refreshMemoriesList()
@@ -4258,6 +4268,9 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 			if err != nil {
 				a.endVoiceTurn()
 				a.resetVoiceTurn()
+				if !errors.Is(err, context.Canceled) {
+					a.playCue(cueError)
+				}
 				errText := fmt.Sprintf("error: %v", err)
 				if isReasoningRelated(errText) {
 					fmt.Fprintf(a.reasoning, "\n["+a.palette.HexAlert+"::b]✗ %s[-:-:-]\n", tview.Escape(errText))

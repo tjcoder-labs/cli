@@ -201,15 +201,20 @@ func (a *App) saveSession() error {
 		Reasoning:         a.reasoning.GetText(true),
 		Activity:          a.activityLogText(),
 		LastInteractionAt: a.lastInteractionAt,
-		Tasks:             append([]session.Task(nil), a.sessionState.Tasks...),
-		Articles:          append([]session.Article(nil), a.sessionState.Articles...),
-		Memories:          append([]session.Memory(nil), a.sessionState.Memories...),
-		BackgroundJobs:    append([]session.BackgroundJob(nil), a.sessionState.BackgroundJobs...),
 		Usage:             a.usageSnapshot(),
 	}
 	if a.workspaces != nil {
 		newState.Workspaces = a.workspaces.Specs()
 		newState.ActiveWorkspace = a.workspaces.ActiveName()
+	}
+
+	// Merge tracked slices with the on-disk copy by id, so a concurrent edit
+	// from another process (a tools-only MCP connector, or `coder ask`) is
+	// never lost when the TUI saves its own stale in-memory copy. The merge
+	// reloads disk and keeps the later UpdatedAt per id; tombstones keep a
+	// delete from being resurrected.
+	if err := a.mergeTrackedItems(&newState); err != nil {
+		return err
 	}
 
 	// Safety check: prevent overwriting a valid session with empty data.
@@ -233,5 +238,37 @@ func (a *App) saveSession() error {
 		return err
 	}
 	a.notifyConvSync(newState.History)
+	return nil
+}
+
+// mergeTrackedItems folds the on-disk tasks, memories, articles, background
+// jobs and tombstones into dst by id, so the TUI never overwrites another
+// writer's changes with its own stale in-memory copy. dst's other fields
+// (history, transcript, usage) are kept as-is: the merge only touches the
+// tracked slices that a concurrent connector can also mutate.
+func (a *App) mergeTrackedItems(dst *session.State) error {
+	disk, exists, err := session.Load(a.workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		disk = session.State{}
+	}
+	deletedTasks := session.UnionTombstones(disk.DeletedTasks, a.sessionState.DeletedTasks)
+	deletedMemories := session.UnionTombstones(disk.DeletedMemories, a.sessionState.DeletedMemories)
+	dst.Tasks = session.MergeTasks(disk.Tasks, a.sessionState.Tasks, deletedTasks)
+	dst.Memories = session.MergeMemories(disk.Memories, a.sessionState.Memories, deletedMemories)
+	dst.Articles = session.MergeArticles(disk.Articles, a.sessionState.Articles)
+	dst.BackgroundJobs = session.MergeBackgroundJobs(disk.BackgroundJobs, a.sessionState.BackgroundJobs)
+	dst.DeletedTasks = deletedTasks
+	dst.DeletedMemories = deletedMemories
+	// Keep the in-memory copy in sync with what was just merged so the next
+	// save starts from the merged truth, not the stale pre-merge list.
+	a.sessionState.Tasks = dst.Tasks
+	a.sessionState.Memories = dst.Memories
+	a.sessionState.Articles = dst.Articles
+	a.sessionState.BackgroundJobs = dst.BackgroundJobs
+	a.sessionState.DeletedTasks = deletedTasks
+	a.sessionState.DeletedMemories = deletedMemories
 	return nil
 }

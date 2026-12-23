@@ -141,6 +141,14 @@ type State struct {
 	Memories       []Memory        `json:"memories,omitempty"`
 	BackgroundJobs []BackgroundJob `json:"background_jobs,omitempty"`
 
+	// DeletedTasks and DeletedMemories are id -> deletion-time (RFC3339)
+	// tombstones. They let a writer that has a stale in-memory copy still
+	// honor a delete made by another process: a merge drops any item whose
+	// tombstone time is not before its UpdatedAt, so a delete is never
+	// resurrected by an out-of-date list.
+	DeletedTasks    map[string]string `json:"deleted_tasks,omitempty"`
+	DeletedMemories map[string]string `json:"deleted_memories,omitempty"`
+
 	// Workspaces are the directories added with /add (local or ssh),
 	// primary excluded; ActiveWorkspace is the /use choice.
 	Workspaces      []workspace.Spec `json:"workspaces,omitempty"`
@@ -149,6 +157,12 @@ type State struct {
 	// Usage is the cumulative token usage (and known cost) of the
 	// session; nil in session files written before usage tracking.
 	Usage *UsageStats `json:"usage,omitempty"`
+
+	// NeedsUser is the deferred question a delegated specialist asked via
+	// ask_user and could not answer itself (relay prompter). Non-empty means
+	// the specialist suspended itself and is waiting on the user. It is
+	// persisted with the specialist transcript so a resume can rehydrate it.
+	NeedsUser string `json:"needs_user,omitempty"`
 }
 
 // NewSessionID returns a random, URL-safe session id ("cs_" + 24 hex).
@@ -199,7 +213,10 @@ func LoadFile(path string) (State, bool, error) {
 		Articles          []Article            `json:"articles,omitempty"`
 		Memories          []Memory             `json:"memories,omitempty"`
 		BackgroundJobs    []BackgroundJob      `json:"background_jobs,omitempty"`
+		DeletedTasks      map[string]string    `json:"deleted_tasks,omitempty"`
+		DeletedMemories   map[string]string    `json:"deleted_memories,omitempty"`
 		Usage             *UsageStats          `json:"usage,omitempty"`
+		NeedsUser         string               `json:"needs_user,omitempty"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return state, true, fmt.Errorf("session: decode %s: %w", path, err)
@@ -221,7 +238,10 @@ func LoadFile(path string) (State, bool, error) {
 	state.Articles = raw.Articles
 	state.Memories = raw.Memories
 	state.BackgroundJobs = raw.BackgroundJobs
+	state.DeletedTasks = raw.DeletedTasks
+	state.DeletedMemories = raw.DeletedMemories
 	state.Usage = raw.Usage
+	state.NeedsUser = raw.NeedsUser
 	state.Transcript = parseTranscript(raw.Transcript)
 	return state, true, nil
 }

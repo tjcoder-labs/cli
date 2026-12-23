@@ -61,5 +61,9 @@ func (a *App) manageItemsFor(state *session.State, root string) *tools.ManageIte
 	trackReg.Register(tracking.NewTaskTracker())
 	trackReg.Register(tracking.NewMemoryTracker())
 	trackReg.Register(tracking.NewReminderTracker(root))
-	return tools.NewManageItems(trackReg, state)
+	// Give the tool the session path so every read reloads from disk and every
+	// write persists immediately (merged by id). This makes the on-disk copy
+	// the source of truth for tasks and memories whether the call comes from
+	// the agent's own turn or from a consumer over the MCP tunnel.
+	return tools.NewManageItems(trackReg, state).WithSessionPath(session.Path(root))
 }

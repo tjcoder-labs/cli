@@ -877,6 +877,7 @@ func (a *App) recordCard(req tools.PromptRequest, ans tools.PromptAnswer, how pr
 // Ask implements tools.Prompter. Every prompt (sudo, update, ask_user)
 // uses the same card and leaves the same answered card behind.
 func (a *App) Ask(ctx context.Context, req tools.PromptRequest) (tools.PromptAnswer, error) {
+	a.cueQuestion()
 	ans, how, err := a.runPrompt(ctx, newChoicePrompt(req))
 	if a.transcript != nil && (err == nil || how == outcomeInterrupted || ctx.Err() != nil) {
 		a.recordCard(req, ans, how)
@@ -889,6 +890,7 @@ func (a *App) Ask(ctx context.Context, req tools.PromptRequest) (tools.PromptAns
 // transcript, history, or session.
 func (a *App) AskSecret(ctx context.Context, title, label string) ([]byte, error) {
 	st := newSecretPrompt(title, label)
+	a.cueQuestion()
 	ans, _, err := a.runPrompt(ctx, st)
 	if err != nil || ans.Cancelled {
 		st.zeroSecret()
