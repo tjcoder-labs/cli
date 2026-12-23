@@ -102,14 +102,13 @@ download_release() {
       warn "could not resolve latest release from GitHub API (it may not exist yet)"
       return 1
     fi
-    VERSION=$(echo "$latest_json" | sed -n 's/.*"tag_name": *"v\?\([^"]*\)".*/\1/p' | head -n1)
+    VERSION=$(echo "$latest_json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
     [[ -n "$VERSION" ]] || return 1
     log "latest version: $VERSION"
   fi
   local asset="coder-${platform}.tar.gz"
   # Accept VERSION with or without a leading `v` (e.g. "0.9.71" or "v0.9.71").
-  local tag="${VERSION#v}"
-  [[ "$tag" != "$VERSION" ]] && VERSION="$tag" || VERSION="v$tag"
+  VERSION="v${VERSION#v}"
   local url="https://github.com/${REPO}/releases/download/${VERSION}/${asset}"
   log "downloading $url"
   if ! curl -fsSL -o "$tmpdir/$asset" "$url"; then
