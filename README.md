@@ -219,6 +219,8 @@ Type a message to chat, or use slash commands. Start typing `/` to see inline su
 | `/add` · `/use` | Add another folder or an SSH host · switch between them |
 | `/compact` | Summarize the conversation to free context |
 | `/whatsnew` · `/update` | Release notes · install an update |
+| `/reinvoke` | Relaunch with the same session, arguments and tunnel link. Does not build; starts the newest installed version |
+| `/reinvoke build [path]` | Build and install the CLI from its source code, then relaunch. `path` is your clone of this repo, remembered for next time |
 | `/scroll` | Scroll the conversation transcript |
 | `/about` | Show the welcome / about screen |
 | `/clear` | Clear the current session |
