@@ -20,14 +20,28 @@ type VoiceState struct {
 	Speaking  bool
 	mu        sync.Mutex
 
-	// buf is the reply text of the current step. A tool call clears it, so
-	// only the last step, the answer, is spoken.
+	// buf is the reply text of the current step. Its first sentence is said as
+	// soon as it is complete; the rest is said if the step turns out to be the
+	// answer, and dropped if a tool call follows.
 	buf strings.Builder
-	// beatSaid is set once this turn has said a short line before its tools.
+	// stepSaid is set once this step's first sentence is on its way out, and
+	// beatSaid once this turn has said anything.
+	stepSaid bool
 	beatSaid bool
+	// replyOpen is set while a reply is being written, so the speaker waits
+	// for its next sentence.
+	replyOpen bool
+	// hushed is set by Esc: nothing more is said until the next turn.
+	hushed bool
 
-	// speech cancels the utterance in progress; speechID tells a finished
-	// utterance whether it is still the current one.
+	// queue holds what is waiting to be said, and saidThisTurn what has been.
+	queue        []spokenLine
+	saidThisTurn []string
+	turn         *voiceTurn
+	workingAt    time.Time
+
+	// speech stops the speaker; speechID tells a stopped one that another has
+	// taken over.
 	speech   context.CancelFunc
 	speechID int
 	// lastSpoken and quietAt feed the echo and repeat checks.
@@ -97,44 +111,90 @@ func (a *App) toggleVoice() {
 
 	if enabled {
 		a.appendActivity("Spoken replies on. /voice listen turns the microphone on; /voice call does both")
-		a.speak("Voice on.")
+		a.speak("Voice interface online.")
 	} else {
+		a.endVoiceTurn()
 		a.stopVoiceInput(false)
 		a.stopTTS()
+		a.coolDown()
 		a.appendActivity("Voice mode off")
 	}
 }
 
+// beatGap is how long after the last words a step's opening line may be said
+// on its own. Closer together, a turn with many quick steps never stops
+// talking.
+const beatGap = 6 * time.Second
+
+// onCommentary takes the reply as it is written and says its first sentence
+// without waiting for the rest.
 func (a *App) onCommentary(text string) {
-	if !a.isVoiceEligible() {
-		return
-	}
 	a.voice.mu.Lock()
-	defer a.voice.mu.Unlock()
-	if !a.voice.Enabled {
+	if !a.voice.Enabled || a.voice.hushed {
+		a.voice.mu.Unlock()
 		return
 	}
 	a.voice.buf.WriteString(text)
+	a.voice.replyOpen = true
+	first := ""
+	if !a.voice.stepSaid {
+		s := completeSentences(a.voice.buf.String())
+		// Two sentences in a row are an answer, not a line before a tool.
+		if len(s) > 1 || len(s) == 1 && a.voice.mayOpen() {
+			first = clipWords(s[0], maxSpokenChars)
+			a.voice.stepSaid, a.voice.beatSaid = true, true
+		}
+	}
+	a.voice.mu.Unlock()
+	if first != "" {
+		a.say(false, first)
+	}
 }
 
-// onVoiceTool runs when the model calls a tool. A short line before the first
-// tool ("Let me check") is spoken; anything else written between tools is only
-// shown.
-func (a *App) onVoiceTool() {
+// mayOpen reports whether one lone sentence may be said now. The caller holds
+// mu.
+func (v *VoiceState) mayOpen() bool {
+	return !v.beatSaid || !v.Speaking && len(v.queue) == 0 && time.Since(v.quietAt) > beatGap
+}
+
+// onVoiceTool runs when the model calls a tool. A short line before it ("Let
+// me check") is spoken; the rest of what was written is only shown.
+func (a *App) onVoiceTool(name, args string) {
 	a.voice.mu.Lock()
 	text := a.voice.buf.String()
 	a.voice.buf.Reset()
-	say := a.voice.Enabled && !a.voice.beatSaid
+	a.voice.replyOpen = false
 	beat := ""
-	if say {
+	if a.voice.Enabled && !a.voice.hushed && !a.voice.stepSaid && a.voice.mayOpen() {
 		if beat = spokenBeat(text); beat != "" {
 			a.voice.beatSaid = true
 		}
 	}
+	a.voice.stepSaid = false
+	if t := a.voice.turn; t != nil {
+		t.running++
+		t.note("started " + name + ": " + clipWords(oneLine(args), 160))
+	}
 	a.voice.mu.Unlock()
 	if beat != "" {
-		a.speak(beat)
+		a.say(false, beat)
 	}
+}
+
+// onVoiceToolDone gives the narrator a tool's outcome.
+func (a *App) onVoiceToolDone(name, result string, failed bool) {
+	a.voice.mu.Lock()
+	defer a.voice.mu.Unlock()
+	t := a.voice.turn
+	if t == nil {
+		return
+	}
+	t.running = max(0, t.running-1)
+	outcome := "finished "
+	if failed {
+		outcome = "failed "
+	}
+	t.note(outcome + name + ": " + clipWords(oneLine(result), 160))
 }
 
 // resetVoiceTurn drops reply text that must not be spoken: the user has said
@@ -142,22 +202,27 @@ func (a *App) onVoiceTool() {
 func (a *App) resetVoiceTurn() {
 	a.voice.mu.Lock()
 	a.voice.buf.Reset()
+	a.voice.stepSaid = false
 	a.voice.beatSaid = false
+	a.voice.replyOpen = false
 	a.voice.mu.Unlock()
 }
 
-// flushVoiceSpeech speaks the answer once the turn is over.
+// flushVoiceSpeech says the rest of the answer once the turn is over.
 func (a *App) flushVoiceSpeech() {
+	a.endVoiceTurn()
 	a.voice.mu.Lock()
-	raw := a.voice.buf.String()
-	enabled := a.voice.Enabled
+	raw, opened := a.voice.buf.String(), a.voice.stepSaid
+	quiet := !a.voice.Enabled || a.voice.hushed
 	a.voice.mu.Unlock()
-	a.resetVoiceTurn()
-	if !enabled || !a.isVoiceEligible() || strings.TrimSpace(raw) == "" {
-		return
+	if !quiet && a.isVoiceEligible() {
+		lines := spokenSentences(raw)
+		if opened && len(lines) > 0 {
+			lines = lines[1:]
+		}
+		a.say(false, lines...)
 	}
-	// Keep speech asynchronous and never delay transcript rendering.
-	go a.speakReply(raw)
+	a.resetVoiceTurn()
 }
 
 // nativeSpeechScript speaks one utterance, or lists installed voices when
@@ -264,142 +329,23 @@ func sayKnowsVoice(name string) bool {
 	return false
 }
 
-// speechCommands returns the commands that say text, in order.
-func (a *App) speechCommands(ctx context.Context, text string) ([]*exec.Cmd, error) {
+// speechCommand returns the command that says text, or nil if there is none.
+// Termux has its own path; see sayWarm.
+func (a *App) speechCommand(ctx context.Context, text string) (*exec.Cmd, error) {
 	voiceName := strings.TrimSpace(a.config.VoiceName)
 	// Siri voices (Nicky, Nora, …) exist only in AVFoundation, and an empty
 	// name should use the System Settings voice. Both cases need the native
 	// synthesizer; `say` would silently substitute a different speaker.
 	if voiceOS == "darwin" && (voiceName == "" || !sayKnowsVoice(voiceName)) {
-		cmd, err := nativeSpeaker(ctx, voiceName, text)
-		return []*exec.Cmd{cmd}, err
+		return nativeSpeaker(ctx, voiceName, text)
 	}
 	bin := ttsBinary()
 	if bin == "" {
 		return nil, nil
 	}
-	flag, parts := "-v", []string{text}
-	if bin == "termux-tts-speak" {
-		// -n is the engine id (com.google.android.tts). Android finishes a
-		// sentence it was already given, so hand it one at a time: stopping
-		// then cuts everything after the current sentence.
-		flag, parts = "-n", splitSentences(text)
+	args := []string{text}
+	if voiceName != "" {
+		args = []string{"-v", voiceName, text}
 	}
-	var cmds []*exec.Cmd
-	for _, p := range parts {
-		args := []string{p}
-		if voiceName != "" {
-			args = []string{flag, voiceName, p}
-		}
-		cmds = append(cmds, exec.CommandContext(ctx, bin, args...))
-	}
-	return cmds, nil
-}
-
-// speak says text, replacing anything being said. It returns at once. The
-// microphone is closed for as long as it talks, so it never hears itself.
-func (a *App) speak(text string) {
-	text = strings.TrimSpace(text)
-	if text == "" || os.Getenv("CODER_TTS_DISABLE") == "1" {
-		return
-	}
-	a.stopTTS()
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	a.voice.mu.Lock()
-	a.voice.speechID++
-	id := a.voice.speechID
-	a.voice.speech = cancel
-	a.voice.mu.Unlock()
-
-	go func() {
-		defer cancel()
-		if !a.waitForUserToFinish(ctx) {
-			return
-		}
-		a.voice.mu.Lock()
-		if a.voice.speechID != id || ctx.Err() != nil {
-			a.voice.mu.Unlock()
-			return
-		}
-		a.voice.Speaking = true
-		a.voice.lastSpoken = text
-		pass, listening := a.voice.passCancel, a.voice.Listening
-		a.voice.mu.Unlock()
-		if pass != nil {
-			pass()
-		}
-		a.duckMusic(true, listening)
-
-		cmds, err := a.speechCommands(ctx, text)
-		for _, cmd := range cmds {
-			if err != nil || ctx.Err() != nil {
-				break
-			}
-			ownProcessGroup(cmd)
-			var out []byte
-			if out, err = cmd.CombinedOutput(); err != nil && ctx.Err() == nil {
-				msg := firstLine(strings.TrimSpace(string(out)))
-				if msg == "" {
-					msg = err.Error()
-				}
-				a.postUI(func() { a.appendActivity("Voice output failed: " + msg) })
-			}
-		}
-
-		a.voice.mu.Lock()
-		current := a.voice.speechID == id
-		if current {
-			a.voice.Speaking = false
-			a.voice.quietAt = time.Now()
-		}
-		listening = a.voice.Listening
-		a.voice.mu.Unlock()
-		if current {
-			a.duckMusic(false, listening)
-		}
-	}()
-}
-
-// waitForUserToFinish holds a reply while the user is mid-sentence. Their
-// message then replaces it, or it is spoken in the pause. False means the
-// reply was cancelled.
-func (a *App) waitForUserToFinish(ctx context.Context) bool {
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
-		a.voice.mu.Lock()
-		talking := a.voice.userTalking
-		a.voice.mu.Unlock()
-		if !talking {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-	return ctx.Err() == nil
-}
-
-// stopTTS stops the agent talking, or a reply that is about to be spoken.
-func (a *App) stopTTS() {
-	a.voice.mu.Lock()
-	cancel := a.voice.speech
-	a.voice.speech = nil
-	a.voice.speechID++
-	if a.voice.Speaking {
-		a.voice.quietAt = time.Now()
-	}
-	a.voice.Speaking = false
-	listening := a.voice.Listening
-	a.voice.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	a.duckMusic(false, listening)
-}
-
-// onBargeIn handles Esc while the agent talks: it stops and listens.
-func (a *App) onBargeIn() {
-	a.stopTTS()
-	a.appendActivity("Stopped talking")
+	return exec.CommandContext(ctx, bin, args...), nil
 }

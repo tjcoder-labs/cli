@@ -40,6 +40,9 @@ const (
 	testKey             = "ergo_test_abcdef123456"
 )
 
+// Tests never open a real browser.
+func init() { openBrowser = func(string) error { return nil } }
+
 // hubEnv isolates every store a sign-in touches (token file, identity,
 // provider registry, prefs), points the gateway at a fake, and disables
 // the keychain, the browser, and the card arm delay.

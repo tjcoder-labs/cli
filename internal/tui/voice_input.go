@@ -360,17 +360,31 @@ type talkingWriter struct {
 	strings.Builder
 	a    *App
 	seen bool
+	// words is set when the output is the words themselves, not messages.
+	words bool
 }
 
 func (w *talkingWriter) Write(p []byte) (int, error) {
 	n, err := w.Builder.Write(p)
-	if !w.seen && strings.Contains(w.String(), "TALKING") {
+	if !w.seen && (strings.Contains(w.String(), "TALKING") || w.words && lastHeard(w.String()) != "" && !recognizerSilence(lastHeard(w.String()))) {
 		w.seen = true
 		w.a.voice.mu.Lock()
 		w.a.voice.userTalking = true
 		w.a.voice.mu.Unlock()
 	}
 	return n, err
+}
+
+// lastHeard returns the recognizer's last guess, which is the complete one. An
+// error after words were heard does not lose the words.
+func lastHeard(out string) string {
+	last := ""
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" && (last == "" || !recognizerSilence(line)) {
+			last = line
+		}
+	}
+	return last
 }
 
 // trimOverlap removes the leading words of next that already appear as a
@@ -407,7 +421,7 @@ func joinWords(w []string) string {
 func (a *App) captureOne(ctx context.Context) (string, error) {
 	var cmd *exec.Cmd
 	if voiceOS != "darwin" {
-		cmd = exec.CommandContext(ctx, "termux-speech-to-text")
+		cmd = exec.CommandContext(ctx, "termux-speech-to-text", "-p")
 	} else {
 		exe, err := voiceRecognizerExecutable(ctx)
 		if err != nil {
@@ -420,7 +434,16 @@ func (a *App) captureOne(ctx context.Context) (string, error) {
 	stderr := &talkingWriter{a: a}
 	cmd.Stdout = &stdout
 	cmd.Stderr = stderr
+	var partial *talkingWriter
+	if voiceOS != "darwin" {
+		// Termux prints each guess on its own line as the user talks.
+		partial = &talkingWriter{a: a, words: true}
+		cmd.Stdout = partial
+	}
 	err := cmd.Run()
+	if partial != nil {
+		stdout.WriteString(lastHeard(partial.String()))
+	}
 	text := strings.TrimSpace(stdout.String())
 	if ctx.Err() != nil {
 		return "", ctx.Err()

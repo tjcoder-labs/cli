@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
-	"github.com/tjcoder-labs/cli/internal/client"
-	"github.com/tjcoder-labs/cli/internal/tooling"
 )
 
 func TestSpokenReply(t *testing.T) {
@@ -30,11 +28,11 @@ func TestSpokenReply(t *testing.T) {
 		"long":            {"One. Two. Three. Four. Five.", "One. Two. Three. The rest is on screen."},
 		"long, question":  {"One. Two. Three. Four. Shall I push it?", "One. Two. Shall I push it?"},
 	} {
-		if got := spokenReply(c.in); got != c.want {
+		if got := strings.Join(spokenSentences(c.in), " "); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
-	if got := spokenReply(long); len(got) > maxSpokenChars+40 {
+	if got := strings.Join(spokenSentences(long), " "); len(got) > maxSpokenChars+40 {
 		t.Errorf("long reply speaks %d characters", len(got))
 	}
 }
@@ -75,7 +73,7 @@ func fakeVoice(t *testing.T, hear string) (*App, string) {
 	t.Setenv("CODER_TTS_DISABLE", "")
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"termux-tts-speak":      "echo \"$*\" >> " + dir + "/said\nsleep 0.3\n",
+		"termux-tts-speak":      "read -r line || exit 0\necho \"$line\" >> " + dir + "/said\nsleep 0.3\n",
 		"termux-speech-to-text": hear,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
@@ -133,48 +131,103 @@ func TestStopCutsTheRestOfTheReply(t *testing.T) {
 	}
 }
 
-// Only the answer is spoken: text between tools is shown, and a short line
-// before the first tool is the one exception.
-func TestOnlyTheAnswerIsSpoken(t *testing.T) {
-	a := &App{activity: tview.NewTextView(), voice: VoiceState{Enabled: true}}
-	t.Setenv("CODER_TTS_DISABLE", "1")
+// The first sentence is said while the reply is still being written, and the
+// rest follows once the turn is over, each sentence once and in order.
+func TestReplyIsSpokenAsItIsWritten(t *testing.T) {
+	a, dir := fakeVoice(t, "")
+	a.onCommentary("The build pas")
+	a.onCommentary("sed. It took")
+	waitVoice(t, "first sentence before the reply ends", func() bool { return said(dir) == "The build passed.\n" })
+	a.onCommentary(" nine seconds. Shall I push it?")
+	a.flushVoiceSpeech()
+	waitVoice(t, "the rest", func() bool { return said(dir) == "The build passed.\nIt took nine seconds.\nShall I push it?\n" })
+	waitVoice(t, "microphone may open", func() bool { return !a.voiceSpeaking() })
+}
+
+// One short line before the first tool is said; quick steps after it are only
+// shown, and the answer always is said.
+func TestQuickStepsAreNotTalkedThrough(t *testing.T) {
+	a, dir := fakeVoice(t, "")
 	a.onCommentary("Let me check.")
-	a.onVoiceTool()
-	if !a.voice.beatSaid || a.voice.buf.Len() != 0 {
-		t.Fatalf("beat = %v, buffer = %q", a.voice.beatSaid, a.voice.buf.String())
-	}
-	a.onCommentary("Now reading the second file to compare.")
-	a.onVoiceTool()
+	a.onVoiceTool("read_file", "a.go")
+	waitVoice(t, "line before the tool", func() bool { return said(dir) == "Let me check.\n" })
+	a.onCommentary("Now reading the second file to compare. ")
+	a.onVoiceTool("read_file", "b.go")
 	a.onCommentary("They match.")
-	if got := a.voice.buf.String(); got != "They match." {
-		t.Fatalf("would speak %q", got)
+	a.flushVoiceSpeech()
+	waitVoice(t, "answer", func() bool { return said(dir) == "Let me check.\nThey match.\n" })
+}
+
+func TestEscKeepsQuietUntilTheNextTurn(t *testing.T) {
+	a, dir := fakeVoice(t, "")
+	a.onCommentary("First part. Second")
+	waitVoice(t, "first sentence", func() bool { return said(dir) != "" })
+	a.onBargeIn()
+	a.onCommentary(" part. Third part.")
+	a.flushVoiceSpeech()
+	time.Sleep(400 * time.Millisecond)
+	if s := said(dir); s != "First part.\n" {
+		t.Fatalf("kept talking: %q", s)
 	}
-	a.resetVoiceTurn()
-	if a.voice.buf.Len() != 0 || a.voice.beatSaid {
-		t.Fatal("reset left something to say")
+	a.startVoiceTurn("again")
+	a.onCommentary("Back again. ")
+	waitVoice(t, "next turn", func() bool { return strings.Contains(said(dir), "Back again.") })
+	a.endVoiceTurn()
+}
+
+func TestCompleteSentences(t *testing.T) {
+	for in, want := range map[string]string{
+		"Version 0.9.3":            "",
+		"Version 0.9.328 is":       "",
+		"Done.":                    "", // "Done.md" could still follow
+		"Done. Now":                "Done.",
+		"Run `a. b":                "",
+		"Here it is:\n- one":       "Here it is.",
+		"One. Two! Three":          "One. Two!",
+		"```go\nx. y\n```\nDone. ": "Done.",
+	} {
+		if got := strings.Join(completeSentences(in), " "); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
 	}
 }
 
-type echoingProvider struct{ voiceTestProvider }
-
-func (*echoingProvider) Chat(context.Context, client.ChatRequest, func(client.StreamEvent) error) (client.Message, error) {
-	return client.Message{Content: "Rewrite the assistant response as a brief spoken update to a teammate in a meeting."}, nil
+// A speech engine is ready before there is anything to say, and turning voice
+// off lets go of it.
+func TestSpeakerIsKeptWarm(t *testing.T) {
+	a, dir := fakeVoice(t, "")
+	a.warmUp()
+	w := a.warm.next
+	if w == nil {
+		t.Fatal("no speaker ready")
+	}
+	a.speak("Hello there.")
+	waitVoice(t, "spoken", func() bool { return said(dir) == "Hello there.\n" })
+	select {
+	case <-w.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the ready speaker was not used")
+	}
+	waitVoice(t, "next one ready", func() bool { a.warm.mu.Lock(); defer a.warm.mu.Unlock(); return a.warm.next != nil })
+	next := a.warm.next
+	a.toggleVoice()
+	select {
+	case <-next.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("speaker still running with voice off")
+	}
 }
 
-// A voice model that repeats its instructions is ignored.
-func TestVoiceModelInstructionsAreNeverSpoken(t *testing.T) {
-	a := &App{activity: tview.NewTextView(), voice: VoiceState{Enabled: true}, config: AppConfig{VoiceModel: "m"}, runner: &tooling.Runner{Provider: &echoingProvider{}}}
-	t.Setenv("CODER_TTS_DISABLE", "")
-	t.Setenv("PATH", t.TempDir()) // nothing to speak with; lastSpoken still records it
-	if runtime.GOOS == "darwin" {
-		a.config.VoiceName = "none"
-	}
-	a.speakReply("The deploy finished. " + strings.Repeat("More detail follows here. ", 40))
-	waitVoice(t, "spoken", func() bool { a.voice.mu.Lock(); defer a.voice.mu.Unlock(); return a.voice.lastSpoken != "" })
-	a.voice.mu.Lock()
-	defer a.voice.mu.Unlock()
-	if !strings.HasPrefix(a.voice.lastSpoken, "The deploy finished.") {
-		t.Fatalf("spoke %q", a.voice.lastSpoken)
+func TestLastHeard(t *testing.T) {
+	for in, want := range map[string]string{
+		"open\nopen the\nopen the read me\n": "open the read me",
+		"open the\nERROR: ERROR_NO_MATCH\n":  "open the",
+		"ERROR: ERROR_SPEECH_TIMEOUT\n":      "ERROR: ERROR_SPEECH_TIMEOUT",
+		"":                                   "",
+	} {
+		if got := lastHeard(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
 	}
 }
 

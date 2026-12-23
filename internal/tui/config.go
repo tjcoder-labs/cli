@@ -45,8 +45,9 @@ type AppConfig struct {
 	// VoiceName is the macOS `say` voice name (e.g. "Samantha", "Alex").
 	// Empty uses the system default voice.
 	VoiceName string `json:"voiceName,omitempty"`
-	// VoiceModel, when set, rewrites long replies for speech. Empty or "off"
-	// speaks the start of the agent's own reply.
+	// VoiceModel writes the short progress lines said during a long turn. Empty
+	// is automatic: the small TJ Coder model, or none on other providers. "off"
+	// says no progress lines.
 	VoiceModel string `json:"voiceModel,omitempty"`
 	// VoiceAutoSubmit sends each transcribed fragment as a message as soon
 	// as it is recognized, instead of waiting for the user to press Enter.

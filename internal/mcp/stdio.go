@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +68,12 @@ func NewStdioTransport(command string, args []string, env map[string]string, ver
 
 func stdioEnvironment(extra map[string]string) []string {
 	values := make(map[string]string)
-	for _, key := range []string{"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "WINDIR"} {
+	keys := []string{"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "WINDIR"}
+	if runtime.GOOS == "android" {
+		// Without these, Termux programs cannot start other programs.
+		keys = append(keys, "LD_PRELOAD", "PREFIX")
+	}
+	for _, key := range keys {
 		if value, ok := os.LookupEnv(key); ok {
 			values[key] = value
 		}

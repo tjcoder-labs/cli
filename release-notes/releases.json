@@ -3,6 +3,47 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.328",
+      "date": "2026-12-23",
+      "title": "A voice that keeps up",
+      "summary": "Voice replies start seconds sooner, long jobs come with short spoken updates, and the voice has some character.",
+      "changes": {
+        "added": [
+          {
+            "text": "During longer work, the agent says in a short line what it is doing.",
+            "details": "A small, fast model writes the lines from the tool log. Voice progress model in /config picks the model or turns them off."
+          },
+          {
+            "text": "On a call, the agent talks like a calm ship's computer with a dry sense of humor.",
+            "details": "The work still comes first."
+          }
+        ],
+        "changed": [
+          {
+            "text": "The agent starts talking as soon as its first sentence is written, instead of when the whole turn is over."
+          },
+          {
+            "text": "On Android, spoken replies start more than a second sooner.",
+            "details": "The phone's speech engine is kept ready while voice is on."
+          },
+          {
+            "text": "On Android, the agent waits while you are still talking."
+          },
+          {
+            "text": "Esc keeps the agent quiet until your next message."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "On Android, words are no longer lost when the recognizer ends with an error."
+          },
+          {
+            "text": "On Android, local MCP servers that start other programs, such as npx, now run."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.327",
       "date": "2026-12-23",
       "title": "Voice that works like a phone call",

@@ -4,6 +4,30 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.328 — 2026-12-23
+
+**A voice that keeps up.** Voice replies start seconds sooner, long jobs come with short spoken updates, and the voice has some character.
+
+### Added
+
+- During longer work, the agent says in a short line what it is doing.
+  A small, fast model writes the lines from the tool log. Voice progress model in /config picks the model or turns them off.
+- On a call, the agent talks like a calm ship's computer with a dry sense of humor.
+  The work still comes first.
+
+### Changed
+
+- The agent starts talking as soon as its first sentence is written, instead of when the whole turn is over.
+- On Android, spoken replies start more than a second sooner.
+  The phone's speech engine is kept ready while voice is on.
+- On Android, the agent waits while you are still talking.
+- Esc keeps the agent quiet until your next message.
+
+### Fixed
+
+- On Android, words are no longer lost when the recognizer ends with an error.
+- On Android, local MCP servers that start other programs, such as npx, now run.
+
 ## 0.9.327 — 2026-12-23
 
 **Voice that works like a phone call.** Talk, pause, and the agent answers in a sentence or two. It no longer hears itself, repeats itself or reads out its working.

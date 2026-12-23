@@ -55,7 +55,7 @@ func TestCommentaryBuffer(t *testing.T) {
 	if !strings.Contains(buf, "Hello.") || !strings.Contains(buf, "three") {
 		t.Errorf("buffer missing text: %q", buf)
 	}
-	if got := spokenReply(buf); got != "Hello. This is a longer reply with three sentences. Extra." {
+	if got := strings.Join(spokenSentences(buf), " "); got != "Hello. This is a longer reply with three sentences. Extra." {
 		t.Errorf("spoken = %q", got)
 	}
 }

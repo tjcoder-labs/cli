@@ -239,7 +239,9 @@ Voice works like a phone call: talk, pause, and the agent answers in a sentence 
 
 - `/voice call` turns on spoken replies and the microphone together. `/voice stop` turns the microphone off.
 - `/voice` turns only spoken replies on or off, and `/voice listen` only the microphone.
+- The agent starts talking as soon as its first sentence is written. During longer work, a short line now and then says what it is doing.
 - The microphone is closed while the agent talks. Press Esc to cut it short.
+- **Voice progress model** in `/config` picks the model that writes those lines, or turns them off. On TJ Coder it is `ergo-flash` unless you change it, and its tokens are part of `/usage`. On other providers there are none until you pick a model.
 - **Auto-send each dictation** in `/config` chooses whether a pause sends what you said (the default) or collects it in the input until you press Enter.
 
 On Android, voice uses the phone's own speech recognizer and voices. Install the Termux:API app, then run `pkg install termux-api`.

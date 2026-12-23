@@ -343,6 +343,8 @@ type App struct {
 	// convSync mirrors saved transcripts to the gateway account (nil in tests / opted out).
 	convSync *convsync.Syncer
 	voice    VoiceState
+	// warm holds a speech engine that is ready to talk (Termux).
+	warm warmSlot
 
 	workspaceRoot             string
 	productName               string
@@ -2789,7 +2791,7 @@ func (a *App) openConfigModal() {
 	})
 
 	// --- Voice model ---
-	voiceNames := append([]string{"(the reply itself)", "(synthesis off)"}, compactNames[1:]...)
+	voiceNames := append([]string{"(automatic)", "(no progress lines)"}, compactNames[1:]...)
 	voiceIdx := 0
 	if work.VoiceModel == "off" {
 		voiceIdx = 1
@@ -2801,11 +2803,11 @@ func (a *App) openConfigModal() {
 			}
 		}
 	}
-	form.AddDropDown("Voice model", voiceNames, voiceIdx, func(option string, _ int) {
+	form.AddDropDown("Voice progress model", voiceNames, voiceIdx, func(option string, _ int) {
 		switch option {
-		case "(the reply itself)":
+		case "(automatic)":
 			work.VoiceModel = ""
-		case "(synthesis off)":
+		case "(no progress lines)":
 			work.VoiceModel = "off"
 		default:
 			work.VoiceModel = option
@@ -4239,6 +4241,7 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 	}
 
 	a.resetMarkdownStreams()
+	a.startVoiceTurn(prompt)
 	go func() {
 		// Use a timeout context to prevent indefinite hangs on API calls or tool execution.
 		// Timeout is set to 15 minutes to accommodate long-running tasks while preventing
@@ -4253,6 +4256,7 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 		a.postUI(func() {
 			a.flushMarkdownStreams()
 			if err != nil {
+				a.endVoiceTurn()
 				a.resetVoiceTurn()
 				errText := fmt.Sprintf("error: %v", err)
 				if isReasoningRelated(errText) {
@@ -4407,10 +4411,11 @@ func (a *App) handleEvent(event tooling.Event) {
 			a.transcript.ScrollToEnd()
 			a.addReferencesFromText(event.Text)
 		case tooling.EventToolStart:
-			a.onVoiceTool()
+			a.onVoiceTool(event.ToolName, event.Text)
 			a.appendActivity(fmt.Sprintf("["+a.palette.HexViolet+"]→ %s[-] %s", tview.Escape(event.ToolName), tview.Escape(event.Text)))
 			a.addReferencesFromText(event.Text)
 		case tooling.EventToolResult:
+			a.onVoiceToolDone(event.ToolName, event.Text, false)
 			// ui_control tool: event.Text contains a marker 'panel:<name>:<action>'
 			if event.ToolName == "ui_control" && strings.HasPrefix(strings.TrimSpace(event.Text), watchMarkerPrefix) {
 				a.handleWatchMarker(strings.TrimSpace(event.Text))
@@ -4455,6 +4460,7 @@ func (a *App) handleEvent(event tooling.Event) {
 			a.appendActivity(fmt.Sprintf("["+a.palette.HexLavender+"::b]✓ %s[-:-:-] %s", tview.Escape(event.ToolName), tview.Escape(event.Text)))
 			a.addReferencesFromText(event.Text)
 		case tooling.EventError:
+			a.onVoiceToolDone(event.ToolName, event.Text, true)
 			if isReasoningRelated(event.Text) {
 				fmt.Fprintf(a.reasoning, "\n["+a.palette.HexAlert+"::b]✗ %s[-:-:-] %s\n", tview.Escape(event.ToolName), tview.Escape(event.Text))
 				a.reasoning.ScrollToEnd()
