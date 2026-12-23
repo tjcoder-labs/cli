@@ -262,6 +262,8 @@ var slashCommands = []slashCommand{
 	{"update", "Check for and install an update"},
 	{"reinvoke", "Rebuild, install and relaunch coder from source"},
 	{"telemetry", "Anonymous usage stats: on, off, or status"},
+	{"close", "Dismiss the open modal, form, or panel"},
+	{"toolmax", "Set max tool steps per turn: /toolmax <n>"},
 }
 
 type App struct {
@@ -2475,6 +2477,28 @@ func (a *App) handleSlashCommand(cmd string) {
 		a.openMemoryModal()
 	case "config":
 		a.openConfigModal()
+	case "close", "dismiss":
+		// Dismiss whatever is open: an in-pane modal/form, the right
+		// side panel, or both. Works on any pane so the agent and the
+		// user can always get back to the transcript.
+		a.closeModal()
+		a.closeSidePanel()
+	case "toolmax":
+		if len(parts) > 1 {
+			if n, err := strconv.Atoi(parts[1]); err == nil && n > 0 {
+				a.config.ToolMax = n
+				// Apply live, no reinvoke: the runner reads MaxSteps
+				// on every step of a running turn.
+				a.whenIdle(func() { a.runner.MaxSteps = n })
+				_ = a.saveConfig(a.config)
+				a.refreshStatusIndicator()
+				a.appendActivity(fmt.Sprintf("toolMax set to %d (applies immediately)", n))
+			} else {
+				a.appendActivity("Usage: /toolmax <n> (positive integer)")
+			}
+		} else {
+			a.appendActivity(fmt.Sprintf("toolMax is currently %d", a.config.ToolMax))
+		}
 	case "providers":
 		a.handleProvidersCommand(parts)
 	case "environment", "env":

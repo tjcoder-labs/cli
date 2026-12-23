@@ -19,9 +19,11 @@ import (
 // recursively invoke delegate, and never replaces the coordinator's history.
 type DelegationProviderFactory func(ctx context.Context, env ExecEnv, specialist agent.Config) DelegationRunner
 
-// DelegationRunner executes a bounded specialist turn.
+// DelegationRunner executes a bounded specialist turn. history is the
+// specialist's own prior conversation (nil for a fresh run) so a
+// suspended delegation can be resumed with its context intact.
 type DelegationRunner interface {
-	RunDelegation(ctx context.Context, state *session.State, prompt string, specialist agent.Config) ([]client.Message, error)
+	RunDelegation(ctx context.Context, state *session.State, prompt string, specialist agent.Config, history []client.Message) ([]client.Message, error)
 }
 
 // delegationRecord tracks one in-flight or finished specialist run. It lives
@@ -32,12 +34,21 @@ type delegationRecord struct {
 	Goal           string
 	Deliverable    string
 	Path           string
-	Status         string // running | completed | failed
+	Status         string // running | completed | failed | needs-user
 	Report         string
 	Err            string
 	Delivered      bool // collect already merged shared state
 	SharedTasks    []session.Task
 	SharedMemories []session.Memory
+	// SessionID is the stable handle for resuming this specialist.
+	// Derived from the record id so it survives a TUI restart: the
+	// transcript on disk is the source of truth.
+	SessionID string
+	// NeedsUser is the question a suspended specialist is waiting on.
+	NeedsUser string
+	// History is the specialist's own conversation, kept so a resume
+	// continues the same thread rather than starting over.
+	History []client.Message
 }
 
 // delegationHub serializes access to in-flight records. delegate creates a
@@ -64,6 +75,33 @@ func (h *delegationHub) finish(id, status, report, errStr string, tasks []sessio
 		rec.SharedMemories = memories
 	}
 	h.mu.Unlock()
+}
+
+// finishWithHistory also stores the specialist conversation so a later
+// resume continues the same thread. needsUser carries the deferred
+// question when the specialist suspended itself (status needs-user).
+func (h *delegationHub) finishWithHistory(id, status, report, errStr, needsUser string, tasks []session.Task, memories []session.Memory, history []client.Message) {
+	h.mu.Lock()
+	if rec := h.records[id]; rec != nil {
+		rec.Status = status
+		rec.Report = report
+		rec.Err = errStr
+		rec.NeedsUser = needsUser
+		rec.SharedTasks = tasks
+		rec.SharedMemories = memories
+		rec.History = history
+	}
+	h.mu.Unlock()
+}
+
+// setRunning marks a record running again for a resume turn.
+func (h *delegationHub) setRunning(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if rec := h.records[id]; rec != nil {
+		rec.Status = "running"
+		rec.NeedsUser = ""
+	}
 }
 
 func (h *delegationHub) get(id string) *delegationRecord {
@@ -188,7 +226,7 @@ Deliverable: %s
 
 	t.hub.create(id, &delegationRecord{
 		Agent: args.Agent, Goal: args.Goal, Deliverable: args.Deliverable,
-		Path: path, Status: "running",
+		Path: path, Status: "running", SessionID: id,
 	})
 
 	// Capture only what the goroutine needs. NotifyBackgroundJob is already
@@ -206,14 +244,22 @@ Deliverable: %s
 	}
 
 	go func() {
-		messages, runErr := runner.RunDelegation(context.Background(), &child, prompt, specialist)
+		messages, runErr := runner.RunDelegation(context.Background(), &child, prompt, specialist, nil)
 		report := finalDelegationText(messages)
 		status := "completed"
 		errStr := ""
+		needsUser := ""
 		if runErr != nil {
 			status = "failed"
 			errStr = runErr.Error()
 			report = "Delegation failed: " + runErr.Error() + "\n" + report
+		} else if strings.Contains(report, "NEEDS-USER:") {
+			// The specialist deferred a question to the coordinator
+			// rather than guessing. Suspend instead of completing: the
+			// coordinator answers it (or relays it to the user) and
+			// resumes with collect(resume=...).
+			status = "needs-user"
+			needsUser = report
 		}
 		sharedTasks := child.Tasks
 		sharedMemories := child.Memories
@@ -231,7 +277,7 @@ Deliverable: %s
 				errStr = "save delegation transcript: " + saveErr.Error()
 			}
 		}
-		t.hub.finish(id, status, report, errStr, sharedTasks, sharedMemories)
+		t.hub.finishWithHistory(id, status, report, errStr, needsUser, sharedTasks, sharedMemories, messages)
 		if notify != nil {
 			notify(client.Message{
 				Role:    "system",
@@ -247,21 +293,23 @@ Deliverable: %s
 // collectTool retrieves a delegation's result. It merges the specialist's
 // shared tasks and memories into the coordinator state exactly once, then
 // returns the full report.
-type collectTool struct{ hub *delegationHub }
+type collectTool struct{ factory DelegationProviderFactory; hub *delegationHub }
 
 func (collectTool) Definition() client.ToolDefinition {
 	return client.ToolDefinition{Type: "function", Function: client.FunctionDefinition{
 		Name:        "collect",
-		Description: "Retrieve the result of a previously started delegation by ID. If still running, returns its status. When finished, merges the specialist's shared tasks and memories into the session and returns the full report.",
+		Description: "Retrieve the result of a previously started delegation by ID. If still running, returns its status. When finished, merges the specialist's shared tasks and memories into the session and returns the full report. If the specialist suspended itself with a question (status needs-user), surface that question and wait. To continue a suspended delegation, pass resume with the user's answer (or a note) to run the next turn of the same specialist.",
 		Parameters: objectSchema([]string{"id"}, map[string]any{
-			"id": stringProp("The delegation ID returned by the delegate tool."),
+			"id":     stringProp("The delegation ID returned by the delegate tool."),
+			"resume": stringProp("For a needs-user delegation: the user's answer to the deferred question, to continue the same specialist thread."),
 		}),
 	}}
 }
 
 func (t collectTool) Execute(ctx context.Context, raw json.RawMessage, env ExecEnv) (Result, error) {
 	var args struct {
-		ID string `json:"id"`
+		ID     string `json:"id"`
+		Resume string `json:"resume"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return Result{}, err
@@ -274,11 +322,22 @@ func (t collectTool) Execute(ctx context.Context, raw json.RawMessage, env ExecE
 	if rec == nil {
 		return Result{}, fmt.Errorf("unknown delegation %q", args.ID)
 	}
+
+	// Resume: continue a suspended specialist with the user's answer.
+	if strings.TrimSpace(args.Resume) != "" {
+		return t.resume(ctx, args.ID, rec, args.Resume, env)
+	}
+
 	switch rec.Status {
 	case "running":
 		return Result{
 			Content: fmt.Sprintf("Delegation %s (%s) is still running.", args.ID, rec.Agent),
 			Preview: "running",
+		}, nil
+	case "needs-user":
+		return Result{
+			Content: fmt.Sprintf("Specialist %s is waiting on you.\nDelegation ID: %s\n\n%s\n\nCall collect with this id and resume=\"<your answer>\" to continue.", rec.Agent, args.ID, rec.NeedsUser),
+			Preview: "needs-user",
 		}, nil
 	case "completed", "failed":
 		if !rec.Delivered {
@@ -297,6 +356,78 @@ func (t collectTool) Execute(ctx context.Context, raw json.RawMessage, env ExecE
 		return Result{Content: content, Preview: preview(content)}, nil
 	}
 	return Result{}, fmt.Errorf("unexpected status %q", rec.Status)
+}
+
+// resume continues a needs-user delegation with the user's answer. It
+// reloads the specialist's own conversation, appends the answer as the
+// next user turn, and re-runs the same specialist against the same
+// workspace, so the thread carries forward instead of restarting.
+func (t collectTool) resume(ctx context.Context, id string, rec *delegationRecord, answer string, env ExecEnv) (Result, error) {
+	if rec.Status != "needs-user" {
+		return Result{}, fmt.Errorf("delegation %q is %s, not needs-user; resume only applies to a suspended specialist", id, rec.Status)
+	}
+	if t.factory == nil {
+		return Result{}, fmt.Errorf("delegation is unavailable in this runtime")
+	}
+	specialist, ok := agent.FindWithWorkspace(rec.Agent, env.WorkspaceRoot)
+	if !ok {
+		return Result{}, fmt.Errorf("unknown specialist %q", rec.Agent)
+	}
+	// Rehydrate the specialist's own conversation from the saved
+	// transcript, falling back to what the hub already holds.
+	child, found, loadErr := session.LoadFile(rec.Path)
+	if loadErr != nil {
+		return Result{}, fmt.Errorf("load delegation transcript: %w", loadErr)
+	}
+	if !found || len(child.History) == 0 {
+		child.History = rec.History
+	}
+	history := child.History
+	history = append(history, client.Message{Role: "user", Content: answer})
+
+	runner := t.factory(ctx, env, specialist)
+	if runner == nil {
+		return Result{}, fmt.Errorf("delegation is unavailable for %s", rec.Agent)
+	}
+	// Mark running so a concurrent collect reports status honestly.
+	t.hub.setRunning(id)
+
+	prompt := fmt.Sprintf("[ERGODELEGATION-RESUME]\nThe user answered the question you asked:\n%s\nContinue the assigned goal and report a fresh Outcome/Findings/Artifacts/Unresolved.\n[/ERGODELEGATION-RESUME]", answer)
+
+	child.History = nil
+	child.Transcript = nil
+	child.CurrentAgent = specialist.Name
+	child.EnabledTools = withoutDelegation(specialist.ToolNames)
+
+	messages, runErr := runner.RunDelegation(context.Background(), &child, prompt, specialist, history)
+	report := finalDelegationText(messages)
+	status := "completed"
+	errStr := ""
+	needsUser := ""
+	if runErr != nil {
+		status = "failed"
+		errStr = runErr.Error()
+		report = "Delegation failed: " + runErr.Error() + "\n" + report
+	} else if strings.Contains(report, "NEEDS-USER:") {
+		status = "needs-user"
+		needsUser = report
+	}
+	child.History = messages
+	if saveErr := session.SaveFile(rec.Path, child); saveErr != nil && runErr == nil {
+		runErr = saveErr
+		status = "failed"
+		errStr = "save delegation transcript: " + saveErr.Error()
+	}
+	t.hub.finishWithHistory(id, status, report, errStr, needsUser, child.Tasks, child.Memories, messages)
+
+	if status == "needs-user" {
+		return Result{
+			Content: fmt.Sprintf("Specialist %s asked another question.\nDelegation ID: %s\n\n%s\n\nResume again with collect resume=\"<answer>\".", rec.Agent, id, needsUser),
+			Preview: "needs-user",
+		}, nil
+	}
+	content := fmt.Sprintf("Specialist: %s\nStatus: %s\nTranscript: %s\n\n%s", rec.Agent, status, rec.Path, report)
+	return Result{Content: content, Preview: preview(content)}, nil
 }
 
 func sharedTaskExists(state session.State, id string) bool {

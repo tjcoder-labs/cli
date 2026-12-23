@@ -20,7 +20,7 @@ type delegationTestRunner struct {
 	sawTranscript int
 }
 
-func (r *delegationTestRunner) RunDelegation(_ context.Context, state *session.State, _ string, specialist agent.Config) ([]client.Message, error) {
+func (r *delegationTestRunner) RunDelegation(_ context.Context, state *session.State, _ string, specialist agent.Config, _ []client.Message) ([]client.Message, error) {
 	r.state = state
 	// Capture the isolation at call time: the specialist must receive no
 	// coordinator history or transcript, and no delegate/collect tools.
@@ -80,7 +80,7 @@ func TestDelegationToolReturnsImmediatelyAndCollects(t *testing.T) {
 	}
 
 	// collect should merge shared tasks and memories once.
-	ct := collectTool{hub: hub}
+	ct := collectTool{hub: hub, factory: func(context.Context, ExecEnv, agent.Config) DelegationRunner { return &delegationTestRunner{} }}
 	res, err := ct.Execute(context.Background(), json.RawMessage(`{"id":"`+id+`"}`), env)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestDelegationToolReturnsImmediatelyAndCollects(t *testing.T) {
 
 func TestCollectBeforeFinishReturnsRunning(t *testing.T) {
 	hub := &delegationHub{records: map[string]*delegationRecord{"x": {Agent: "code-reviewer", Status: "running"}}}
-	ct := collectTool{hub: hub}
+	ct := collectTool{hub: hub, factory: func(context.Context, ExecEnv, agent.Config) DelegationRunner { return &delegationTestRunner{} }}
 	res, err := ct.Execute(context.Background(), json.RawMessage(`{"id":"x"}`), ExecEnv{})
 	if err != nil {
 		t.Fatal(err)

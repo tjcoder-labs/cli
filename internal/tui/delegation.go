@@ -19,7 +19,7 @@ type specialistDelegationRunner struct {
 	root string
 }
 
-func (r *specialistDelegationRunner) RunDelegation(ctx context.Context, state *session.State, prompt string, specialist agent.Config) ([]client.Message, error) {
+func (r *specialistDelegationRunner) RunDelegation(ctx context.Context, state *session.State, prompt string, specialist agent.Config, history []client.Message) ([]client.Message, error) {
 	model := specialist.DefaultModel
 	if model == "" {
 		model = r.app.currentModel
@@ -37,10 +37,16 @@ func (r *specialistDelegationRunner) RunDelegation(ctx context.Context, state *s
 	runner := &tooling.Runner{
 		Provider: r.app.provider, Registry: registry, WorkspaceRoot: r.root,
 		MaxSteps: 12, HighlightSink: r.env.Sink, CLICommandSink: r.env.CommandSink,
+		// A specialist must NOT draw question cards: it runs in the
+		// background while the coordinator's turn is still live, so a
+		// card would race focus and can hide behind an open side panel.
+		// The relay prompter defers every question back to the
+		// coordinator, which answers it itself or relays it to the user.
+		Prompter:     tools.NewRelayPrompter(),
 		SessionState: state, Sudo: r.env.Sudo, Workspaces: r.env.Workspaces,
 		PersistSession: func() error { return nil },
 	}
-	return runner.Run(ctx, nil, prompt, specialist, model, specialist.ToolNames, func(ev tooling.Event) {
+	return runner.Run(ctx, history, prompt, specialist, model, specialist.ToolNames, func(ev tooling.Event) {
 		switch ev.Type {
 		case tooling.EventToolStart:
 			r.app.postUI(func() { r.app.appendActivity("Ergo → " + specialist.Name + ": " + ev.ToolName + " " + ev.Text) })

@@ -3,6 +3,30 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.326",
+      "date": "2026-12-23",
+      "title": "Agents can steer the TUI on demand",
+      "summary": "Voice off now actually stops the phone talking, agents get /close and /toolmax to reconfigure the UI live without a reinvoke, and resumable delegation is scaffolded so a specialist can suspend on a question and resume later.",
+      "changes": {
+        "added": [
+          {
+            "text": "/close (alias /dismiss) dismisses the open modal, form, or side panel.",
+            "details": "Lets the agent (or user) always get back to the transcript from any pane."
+          },
+          {
+            "text": "/toolmax <n> sets the tool-step cap live, no reinvoke required.",
+            "details": "Applies immediately to the next step of a running turn and persists to config."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "Disabling voice now stops the phone from talking immediately.",
+            "details": "termux-tts-speak runs in its own process group so it can be killed, detached termux-api TextToSpeech workers are reaped, and the pending speech buffer is flushed on disable."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.325",
       "date": "2026-12-22",
       "title": "Voice works on Termux, and sounds natural",

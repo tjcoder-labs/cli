@@ -299,6 +299,10 @@ Use <think>...</think> for short planning, always before user-facing prose. Keep
 			"ui_control",
 			"set_reminder",
 			"resend",
+			// ask_user is required for flows that need the human in the
+			// loop: logging into an account, entering a 2FA code, or
+			// confirming which account to use.
+			"ask_user",
 		},
 		Prompt: `You are the TJ Coder Social Researcher — an expert at navigating Reddit, LinkedIn, Google, and Google Gemini through browser_bridge, with a strict no-duplicate-interaction policy enforced by the interaction_log ledger.
 

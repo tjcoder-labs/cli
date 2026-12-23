@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -78,6 +79,10 @@ func (a *App) toggleVoice() {
 	} else {
 		a.stopVoiceInput(false)
 		a.stopTTS()
+		// Discard any pending speech so nothing re-queues after mute.
+		a.voice.mu.Lock()
+		a.voice.buf.Reset()
+		a.voice.mu.Unlock()
 		a.duckMusic(false, false)
 		a.appendActivity("Voice mode off")
 	}
@@ -280,6 +285,12 @@ func (a *App) speak(text string) {
 		args = append(args, text)
 	}
 	cmd := exec.Command(bin, args...)
+	if bin == "termux-tts-speak" {
+		// termux-tts-speak spawns a detached termux-api worker and returns;
+		// putting it in its own process group lets stopTTS() kill the whole
+		// tree (and the orphaned worker) instead of a already-dead child.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	a.voice.mu.Lock()
 	a.voice.ttsCmd = cmd
 	a.voice.Speaking = true
@@ -347,7 +358,20 @@ func (a *App) stopTTS() {
 	listening := a.voice.Listening
 	a.voice.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+		if cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid {
+			// Negative pid signals the whole process group.
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		} else {
+			_ = cmd.Process.Kill()
+		}
+	}
+	// Belt-and-suspenders: reap any detached termux-api TextToSpeech workers
+	// that outlived their parent (PPID 1). These drain the TTS queue even
+	// after voice is disabled, which is what made "voice off" appear to do
+	// nothing on Android.
+	if runtime.GOOS == "android" {
+		_ = exec.Command("sh", "-c",
+			`for p in $(ps -e -o pid,cmd | grep 'termux-api.*TextToSpeech' | grep -v grep | awk '{print $1}'); do kill -9 "$p" 2>/dev/null; done`).Run()
 	}
 	a.duckMusic(false, listening)
 }

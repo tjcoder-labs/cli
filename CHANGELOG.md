@@ -4,6 +4,22 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.326 — 2026-12-23
+
+**Agents can steer the TUI on demand.** Voice off now actually stops the phone talking, agents get /close and /toolmax to reconfigure the UI live without a reinvoke, and resumable delegation is scaffolded so a specialist can suspend on a question and resume later.
+
+### Added
+
+- /close (alias /dismiss) dismisses the open modal, form, or side panel.
+  Lets the agent (or user) always get back to the transcript from any pane.
+- /toolmax &lt;n&gt; sets the tool-step cap live, no reinvoke required.
+  Applies immediately to the next step of a running turn and persists to config.
+
+### Fixed
+
+- Disabling voice now stops the phone from talking immediately.
+  termux-tts-speak runs in its own process group so it can be killed, detached termux-api TextToSpeech workers are reaped, and the pending speech buffer is flushed on disable.
+
 ## 0.9.325 — 2026-12-22
 
 **Voice works on Termux, and sounds natural.** /voice listen now transcribes speech on Android through Termux, spoken replies use the Android voice instead of espeak, you can talk over a reply to stop it, and the voice no longer echoes itself or reads out markdown.
