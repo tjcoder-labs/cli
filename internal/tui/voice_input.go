@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -99,23 +98,37 @@ input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
 }
 var last = ""
 var finished = false
-let done = DispatchSemaphore(value: 0)
+var lastChange = Date()
+// A pause this long after the last new word ends the message, like on a call.
+let pauseSeconds = CommandLine.arguments.count > 3 ? Double(CommandLine.arguments[3]) ?? 1.1 : 1.1
 var task: SFSpeechRecognitionTask?
 var recognitionError: Error?
+// Hearing nothing is normal between turns; it is not a failure.
+func noSpeech(_ error: Error) -> Bool {
+    let e = error as NSError
+    return e.domain == "kAFAssistantErrorDomain" && [203, 216, 1101, 1107, 1110].contains(e.code)
+}
 func finish() {
     if finished { return }
     finished = true
     request.endAudio()
     if audioEngine.isRunning { audioEngine.stop(); input.removeTap(onBus: 0) }
-    if let error = recognitionError {
+    if let error = recognitionError, !last.isEmpty || !noSpeech(error) {
         fputs("ERROR: speech recognition failed: \(error.localizedDescription)\n", stderr)
     }
     print(last)
-    done.signal()
 }
-DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { finish() }
+let started = Date()
 task = recognizer.recognitionTask(with: request) { result, error in
-    if let result = result { last = result.bestTranscription.formattedString }
+    if finished { return }
+    if let result = result {
+        let heard = result.bestTranscription.formattedString
+        if heard != last && !heard.isEmpty {
+            if last.isEmpty { fputs("TALKING\n", stderr) }
+            last = heard
+            lastChange = Date()
+        }
+    }
     if let error = error { recognitionError = error }
     if result?.isFinal == true || error != nil { finish() }
 }
@@ -125,19 +138,20 @@ do {
     fputs("READY: microphone active\n", stderr)
     fflush(stderr)
 } catch { fail("microphone failed: \(error.localizedDescription)", 5) }
-_ = done.wait(timeout: .now() + timeoutSeconds + 5)
-task?.cancel()
-if !finished {
-    audioEngine.stop()
-    input.removeTap(onBus: 0)
-    print(last)
+// Speech results arrive on the main queue, so keep it running while waiting.
+while !finished {
+    RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    let paused = !last.isEmpty && Date().timeIntervalSince(lastChange) > pauseSeconds
+    let idle = last.isEmpty && Date().timeIntervalSince(started) > timeoutSeconds
+    if paused || idle || Date().timeIntervalSince(started) > 120 { finish() }
 }
+task?.cancel()
 fputs("Audio: \(audioBufferCount) buffers, peak level \(peakAudioLevel)\n", stderr)
 if audioBufferCount == 0 || peakAudioLevel == 0 {
     fputs("ERROR: no microphone audio detected; check the input device and its level in System Settings > Sound > Input\n", stderr)
     exit(8)
 }
-exit(recognitionError == nil ? 0 : 7)
+exit(recognitionError == nil || !last.isEmpty || noSpeech(recognitionError!) ? 0 : 7)
 `
 
 func (a *App) handleVoiceCommand(parts []string) {
@@ -148,6 +162,14 @@ func (a *App) handleVoiceCommand(parts []string) {
 	switch sub {
 	case "listen", "input", "mic":
 		a.startVoiceInput()
+	case "call":
+		a.voice.mu.Lock()
+		on := a.voice.Enabled
+		a.voice.mu.Unlock()
+		if !on {
+			a.toggleVoice()
+		}
+		a.startVoiceInput()
 	case "stop":
 		a.stopVoiceInput(true)
 	default:
@@ -156,7 +178,7 @@ func (a *App) handleVoiceCommand(parts []string) {
 }
 
 func (a *App) startVoiceInput() {
-	if runtime.GOOS != "darwin" {
+	if voiceOS != "darwin" {
 		if _, err := exec.LookPath("termux-speech-to-text"); err != nil {
 			a.appendActivity("Voice input currently requires macOS speech recognition or Termux (termux-api)")
 			return
@@ -182,7 +204,11 @@ func (a *App) beginListening() {
 	a.voice.mu.Unlock()
 	a.stopTTS()
 	a.setVoicePlaceholder()
-	a.appendActivity("Listening for up to 30 seconds; transcribed text will appear in the input field")
+	if a.config.VoiceNoAutoSubmit {
+		a.appendActivity("Listening. What you say collects in the input; press Enter to send it, /voice stop to finish")
+	} else {
+		a.appendActivity("Listening. Pause to send what you said; /voice stop to finish")
+	}
 	go a.captureVoiceInput()
 }
 
@@ -192,13 +218,14 @@ func (a *App) stopVoiceInput(log bool) {
 	cancel := a.voice.listenCancel
 	a.voice.listenCancel = nil
 	a.voice.Listening = false
+	a.voice.userTalking = false
 	a.voice.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
 	if listening {
 		if log {
-			a.appendActivity("Voice input stopping; final transcript will appear shortly")
+			a.appendActivity("Microphone off")
 		}
 		a.postUI(func() { a.setVoicePlaceholder() })
 	}
@@ -228,80 +255,122 @@ func (a *App) captureVoiceInput() {
 	a.voice.mu.Unlock()
 	defer cancel()
 
-	// On Termux the Android recognizer ends on the first silence gap, which
-	// drops the mic mid-thought. Loop so the microphone stays on across
-	// pauses until /voice stop cancels the context.
-	var accumulated string
-	for {
-		// Never capture while the agent's reply is being spoken, or the
-		// recognizer re-transcribes our own TTS as user speech (echo loop).
-		if !waitUntilQuiet(ctx, a) {
+	// Each pass is one thing the user says, ended by their pause. Passes repeat
+	// until /voice stop, and none runs while the agent is talking.
+	failures := 0
+	for a.waitUntilQuiet(ctx) {
+		text, err := a.capturePass(ctx)
+		if ctx.Err() != nil {
 			return
 		}
-		text, err := a.captureOne(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return // cancelled by /voice stop
-			}
-			a.postUI(func() { a.appendActivity("Voice input failed: " + err.Error()) })
-			return
-		}
-		if text == "" {
-			if ctx.Err() != nil {
+			// One bad pass (a busy recognizer, a dropped connection) should not
+			// end the call. Several in a row mean it cannot work.
+			if failures++; failures >= 3 {
+				a.postUI(func() { a.appendActivity("Voice input failed: " + err.Error()) })
 				return
 			}
-			continue // brief silence; keep the mic hot
-		}
-		// Each pass can re-finalize a tail the recognizer already reported,
-		// producing overlapping duplicates ("hello testing" then "testing one
-		// two"). Trim any leading overlap with the accumulated tail before
-		// appending the genuinely new words.
-		text = trimOverlap(accumulated, text)
-		if text == "" {
+			sleepCtx(ctx, time.Duration(failures)*time.Second)
 			continue
 		}
-		// The moment a real fragment is heard, stop the agent's spoken reply
-		// so the user can talk over it without waiting for Esc.
-		a.stopTTS()
-		if accumulated != "" {
-			accumulated += " "
+		failures = 0
+		if text == "" {
+			sleepCtx(ctx, 200*time.Millisecond) // a pass that ends at once must not spin
+			continue
 		}
-		accumulated += text
-		a.postUI(func() {
-			if !a.config.VoiceNoAutoSubmit {
-				// Send this fragment as its own message immediately (default).
-				a.input.SetText(text)
-				a.appendActivity("Heard: " + firstLine(text))
-				a.submit()
-			} else {
-				a.input.SetText(accumulated)
+		if a.config.VoiceNoAutoSubmit {
+			a.postUI(func() {
+				// Add to what is in the input now, so sending or editing it
+				// starts the next words from there.
+				draft := strings.TrimSpace(a.input.GetText())
+				if text = trimOverlap(draft, text); text == "" {
+					return
+				}
+				a.input.SetText(strings.TrimSpace(draft + " " + text))
 				a.tv.SetFocus(a.input)
 				a.appendActivity("Heard: " + firstLine(text))
-			}
+			})
+			continue
+		}
+		a.stopTTS()
+		a.resetVoiceTurn()
+		a.postUI(func() {
+			a.input.SetText(text)
+			a.appendActivity("Heard: " + firstLine(text))
+			a.submit()
 		})
 	}
 }
 
-// waitUntilQuiet blocks until the agent is no longer speaking, polling so a
-// /voice stop (ctx cancel) interrupts promptly. Returns false when ctx is
-// cancelled. This keeps the mic from swallowing the agent's own TTS.
-func waitUntilQuiet(ctx context.Context, a *App) bool {
-	for {
-		if ctx.Err() != nil {
-			return false
-		}
-		a.voice.mu.Lock()
-		speaking := a.voice.Speaking
+// capturePass runs one recognizer pass that ends early if the agent starts to
+// talk. It returns "" for silence, for a pass cut short, and for the agent's
+// own voice.
+func (a *App) capturePass(ctx context.Context) (string, error) {
+	pass, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.voice.mu.Lock()
+	if a.voice.Speaking {
 		a.voice.mu.Unlock()
-		if !speaking {
-			return true
-		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(150 * time.Millisecond):
-		}
+		return "", nil
 	}
+	a.voice.passCancel = cancel
+	a.voice.mu.Unlock()
+
+	text, err := a.captureOne(pass)
+
+	a.voice.mu.Lock()
+	a.voice.passCancel = nil
+	a.voice.userTalking = false
+	spoken := a.voice.lastSpoken
+	recent := a.voice.Speaking || time.Since(a.voice.quietAt) < echoWindow
+	a.voice.mu.Unlock()
+	if pass.Err() != nil {
+		return "", nil
+	}
+	if err == nil && recent && isEcho(text, spoken) {
+		return "", nil
+	}
+	return text, err
+}
+
+// waitUntilQuiet waits until the agent has finished talking and the room has
+// gone quiet. False means listening was stopped.
+func (a *App) waitUntilQuiet(ctx context.Context) bool {
+	for {
+		a.voice.mu.Lock()
+		quiet := !a.voice.Speaking && time.Since(a.voice.quietAt) > echoTail
+		a.voice.mu.Unlock()
+		if quiet || ctx.Err() != nil {
+			return ctx.Err() == nil
+		}
+		sleepCtx(ctx, 100*time.Millisecond)
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// talkingWriter collects a recognizer's messages and notes the moment it
+// first hears words.
+type talkingWriter struct {
+	strings.Builder
+	a    *App
+	seen bool
+}
+
+func (w *talkingWriter) Write(p []byte) (int, error) {
+	n, err := w.Builder.Write(p)
+	if !w.seen && strings.Contains(w.String(), "TALKING") {
+		w.seen = true
+		w.a.voice.mu.Lock()
+		w.a.voice.userTalking = true
+		w.a.voice.mu.Unlock()
+	}
+	return n, err
 }
 
 // trimOverlap removes the leading words of next that already appear as a
@@ -337,7 +406,7 @@ func joinWords(w []string) string {
 // captureOne runs a single recognizer pass and returns the transcript.
 func (a *App) captureOne(ctx context.Context) (string, error) {
 	var cmd *exec.Cmd
-	if runtime.GOOS != "darwin" {
+	if voiceOS != "darwin" {
 		cmd = exec.CommandContext(ctx, "termux-speech-to-text")
 	} else {
 		exe, err := voiceRecognizerExecutable(ctx)
@@ -346,25 +415,30 @@ func (a *App) captureOne(ctx context.Context) (string, error) {
 		}
 		cmd = exec.CommandContext(ctx, exe, "30")
 	}
-	var stdout, stderr strings.Builder
+	ownProcessGroup(cmd)
+	var stdout strings.Builder
+	stderr := &talkingWriter{a: a}
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Stderr = stderr
 	err := cmd.Run()
 	text := strings.TrimSpace(stdout.String())
-	diagnostic := strings.TrimSpace(stderr.String())
-	// termux-speech-to-text emits "ERROR: ERROR_NO_MATCH" (on stdout) when it
-	// hears nothing; treat it as silence rather than a transcript.
-	if strings.Contains(text, "ERROR_NO_MATCH") {
-		text = ""
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return "", err
+		diagnostic := strings.TrimSpace(strings.ReplaceAll(stderr.String(), "TALKING", ""))
+		if i := strings.LastIndex(diagnostic, "ERROR:"); i >= 0 {
+			diagnostic = diagnostic[i:]
+		} else if diagnostic == "" {
+			diagnostic = text + " " + err.Error()
 		}
-		if text != "" {
-			diagnostic += "\n" + text
+		if recognizerSilence(text) && strings.Contains(strings.ToUpper(diagnostic), "NO SPEECH") {
+			return "", nil
 		}
 		return "", fmt.Errorf("%s", firstLine(diagnostic))
+	}
+	if recognizerSilence(text) {
+		return "", nil
 	}
 	return text, nil
 }

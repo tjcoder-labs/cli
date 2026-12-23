@@ -156,11 +156,11 @@ func sayVoices() []sayVoice {
 func nativeVoices() []sayVoice {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	script, err := nativeSpeechScriptPath(ctx)
+	cmd, err := nativeSpeaker(ctx, "--list")
 	if err != nil {
 		return nil
 	}
-	out, err := exec.CommandContext(ctx, "swift", script, "--list").Output()
+	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}

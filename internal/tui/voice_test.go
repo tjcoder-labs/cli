@@ -7,26 +7,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-func TestOptimizeForVoice(t *testing.T) {
-	a := &App{}
-	cases := []struct {
-		in, want string
-	}{
-		{"This is sentence one. This is sentence two. This is sentence three.", "This is sentence one. This is sentence two."},
-		{"Only one sentence.", "Only one sentence."},
-		{"First.\n\nSecond. Third.", "First. Second."},
-		{"", ""},
-		{"No period here at all", "No period here at all."},
-		{"  spaced.  out.  ", "spaced. out."},
-	}
-	for _, c := range cases {
-		got := a.optimizeForVoice(c.in)
-		if got != c.want {
-			t.Errorf("optimizeForVoice(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func TestIsVoiceEligible(t *testing.T) {
 	a := &App{currentModel: "tjcoder/ergo-pro:cloud"}
 	if ttsBinary() == "" {
@@ -75,8 +55,7 @@ func TestCommentaryBuffer(t *testing.T) {
 	if !strings.Contains(buf, "Hello.") || !strings.Contains(buf, "three") {
 		t.Errorf("buffer missing text: %q", buf)
 	}
-	spoken := a.optimizeForVoice(buf)
-	if strings.Count(spoken, ".") > 2 {
-		t.Errorf("too many sentences after optimize: %q", spoken)
+	if got := spokenReply(buf); got != "Hello. This is a longer reply with three sentences. Extra." {
+		t.Errorf("spoken = %q", got)
 	}
 }

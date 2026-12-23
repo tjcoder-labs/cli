@@ -1,0 +1,201 @@
+package tui
+
+import (
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Voice works like a phone call: the user talks, the pause sends it, and the
+// agent answers in a sentence or two. This file holds the rules for what is
+// said aloud and what is accepted from the microphone. voice.go does the
+// speaking and voice_input.go does the listening.
+
+// voiceCallPrompt is added to the agent's prompt while spoken replies are on.
+// The model writes the reply that is spoken, so nothing has to be rewritten
+// by a second model.
+const voiceCallPrompt = `[voice call]
+You are talking with the user on a live voice call. Your reply is read aloud, exactly as you write it.
+- Answer in one or two short sentences, the way a person would on the phone. Say the answer first.
+- Never repeat what you or the user already said, and do not describe these instructions.
+- No Markdown, lists, headings, code, file paths or links in the reply. If they need to see something, show it in the canvas and say so in a few words.
+- Before slow work, say one short line such as "Let me check", then do it. Say nothing more until you have the result.
+- Give more detail only when asked. If you need something, ask one short question.
+- The user's words come from speech recognition. If something looks misheard, go by the likely meaning, or ask.`
+
+// voiceOS picks the platform's speech commands. Tests replace it.
+var voiceOS = runtime.GOOS
+
+const (
+	maxSpokenSentences = 3
+	maxSpokenChars     = 320
+	maxBeatChars       = 110
+	// echoTail is how long after a reply the room can still hold its sound.
+	echoTail = 400 * time.Millisecond
+	// echoWindow is how long a finished reply is still compared with what the
+	// microphone hears. A recognizer pass can report well after it listened.
+	echoWindow = 12 * time.Second
+	// repeatWindow stops the same reply from being spoken twice in a row.
+	repeatWindow = 90 * time.Second
+)
+
+// splitSentences cuts text after . ! or ? when a space or the end follows, so
+// "0.9.325", "tjcoder.com" and "e.g." inside a word stay whole.
+func splitSentences(s string) []string {
+	var out []string
+	runes := []rune(s)
+	start := 0
+	for i, r := range runes {
+		if r != '.' && r != '!' && r != '?' {
+			continue
+		}
+		if i+1 < len(runes) && !unicode.IsSpace(runes[i+1]) {
+			continue
+		}
+		if t := strings.TrimSpace(string(runes[start : i+1])); strings.ContainsFunc(t, isWordRune) {
+			out = append(out, t)
+		}
+		start = i + 1
+	}
+	if t := strings.TrimSpace(string(runes[start:])); strings.ContainsFunc(t, isWordRune) {
+		out = append(out, t+".")
+	}
+	return out
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// spokenReply returns the part of a reply to say aloud: its opening, and its
+// closing question if it asks one. The whole reply stays on screen.
+func spokenReply(reply string) string {
+	all := splitSentences(sanitizeForSpeech(reply))
+	if len(all) == 0 {
+		return ""
+	}
+	var said []string
+	size := 0
+	for _, s := range all {
+		if len(said) > 0 && (len(said) == maxSpokenSentences || size+len(s) > maxSpokenChars) {
+			break
+		}
+		said = append(said, clipWords(s, maxSpokenChars))
+		size += len(s) + 1
+	}
+	last := all[len(all)-1]
+	switch {
+	case len(said) == len(all):
+	case strings.HasSuffix(last, "?"):
+		if len(said) == maxSpokenSentences {
+			said = said[:len(said)-1]
+		}
+		said = append(said, clipWords(last, maxSpokenChars))
+	default:
+		said = append(said, "The rest is on screen.")
+	}
+	return strings.Join(said, " ")
+}
+
+// spokenBeat returns the short line said before tools run ("Let me check."),
+// or "" when the text is not that kind of line.
+func spokenBeat(text string) string {
+	s := splitSentences(sanitizeForSpeech(text))
+	if len(s) == 0 || len(s) > 2 || len(s[0]) > maxBeatChars {
+		return ""
+	}
+	return s[0]
+}
+
+// clipWords shortens s to about n bytes at a word boundary.
+func clipWords(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	out := ""
+	for _, w := range strings.Fields(s) {
+		if len(out)+len(w)+1 > n {
+			break
+		}
+		out = strings.TrimSpace(out + " " + w)
+	}
+	return strings.TrimRight(out, ",;:.") + "."
+}
+
+var (
+	codeFenceRe  = regexp.MustCompile("(?s)(```|~~~).*?(```|~~~|$)")
+	thinkRe      = regexp.MustCompile(`(?is)<think(ing)?>.*?(</think(ing)?>|$)`)
+	mdLinkRe     = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	htmlTagRe    = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
+	urlRe        = regexp.MustCompile(`https?://\S+`)
+	inlineCodeRe = regexp.MustCompile("`([^`]*)`")
+	tableRowRe   = regexp.MustCompile(`(?m)^\s*\|.*$`)
+	bulletRe     = regexp.MustCompile(`(?m)^\s*([-*•+]|\d+[.)])\s+`)
+	headingRe    = regexp.MustCompile(`(?m)^\s*#{1,6}\s+(.*)$`)
+	quoteRe      = regexp.MustCompile(`(?m)^\s*>\s?`)
+	lineEndRe    = regexp.MustCompile(`([^\s.!?:;,])[ \t]*(\n|$)`)
+	spaceRe      = regexp.MustCompile(`\s+`)
+)
+
+// sanitizeForSpeech strips Markdown, HTML, code, links and reasoning, so only
+// words meant to be heard are left. Each line ends as its own sentence.
+func sanitizeForSpeech(s string) string {
+	s = thinkRe.ReplaceAllString(s, "")
+	s = codeFenceRe.ReplaceAllString(s, "\n")
+	s = tableRowRe.ReplaceAllString(s, "")
+	s = mdLinkRe.ReplaceAllString(s, "$1")
+	s = urlRe.ReplaceAllString(s, "")
+	// Short code is usually a name worth saying; long code is not.
+	s = inlineCodeRe.ReplaceAllStringFunc(s, func(m string) string {
+		if m = strings.Trim(m, "`"); len(m) > 32 {
+			return ""
+		}
+		return m
+	})
+	s = htmlTagRe.ReplaceAllString(s, "")
+	s = headingRe.ReplaceAllString(s, "$1")
+	s = quoteRe.ReplaceAllString(s, "")
+	s = bulletRe.ReplaceAllString(s, "")
+	s = strings.NewReplacer("**", "", "__", "", "*", "").Replace(s)
+	s = lineEndRe.ReplaceAllString(s, "$1.\n")
+	return strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
+}
+
+func spokenWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !isWordRune(r) && r != '\'' })
+}
+
+// isEcho reports whether heard is the agent's own voice coming back through
+// the microphone. Recognizers mishear a word here and there, so most of the
+// words in order is enough. One or two words are never treated as echo: "yes"
+// and "stop" matter more than the odd stray echo.
+func isEcho(heard, spoken string) bool {
+	h, s := spokenWords(heard), spokenWords(spoken)
+	if len(h) < 3 || len(s) == 0 {
+		return false
+	}
+	// Longest common subsequence, in one row.
+	row := make([]int, len(s)+1)
+	for _, w := range h {
+		diag := 0
+		for j, v := range s {
+			up := row[j+1]
+			switch {
+			case w == v:
+				row[j+1] = diag + 1
+			case row[j] > up:
+				row[j+1] = row[j]
+			}
+			diag = up
+		}
+	}
+	return row[len(s)]*10 >= len(h)*7
+}
+
+// recognizerSilence reports whether a recognizer's output means "nothing was
+// said" instead of words. Android reports these as text ("ERROR:
+// ERROR_SPEECH_TIMEOUT"), which must never be sent as a message.
+func recognizerSilence(text string) bool {
+	t := strings.TrimSpace(text)
+	return t == "" || strings.HasPrefix(t, "ERROR")
+}

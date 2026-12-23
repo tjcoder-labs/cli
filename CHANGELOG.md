@@ -4,6 +4,33 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.327 — 2026-12-23
+
+**Voice that works like a phone call.** Talk, pause, and the agent answers in a sentence or two. It no longer hears itself, repeats itself or reads out its working.
+
+### Added
+
+- /voice call turns on spoken replies and the microphone together. (`/voice`)
+
+### Changed
+
+- With voice on, the agent answers in a sentence or two, as it would on the phone.
+  The full reply stays on screen. Only the answer is spoken, not what it writes between tool calls.
+- A pause sends what you said.
+  On a Mac, it used to wait for a 30 second timer.
+- The microphone closes while the agent talks, and opens again right after.
+  Press Esc to cut a reply short. This replaces talking over a reply, which let the agent hear itself.
+
+### Fixed
+
+- The agent no longer hears its own voice and answers itself.
+- Recognizer errors such as ERROR_SPEECH_TIMEOUT are no longer sent as messages.
+- Stopping a spoken reply on Termux stops everything after the current sentence.
+  The rest used to play on in the background.
+- Reasoning, code, tables, links and prompts are never read aloud, and a repeated word such as a second yes is no longer dropped.
+- Spoken replies start sooner on a Mac.
+  The speech helper is compiled once instead of before every reply.
+
 ## 0.9.325 — 2026-12-23
 
 **Voice works on Termux, and sounds natural.** /voice listen now transcribes speech on Android through Termux, spoken replies use the Android voice instead of espeak, you can talk over a reply to stop it, and the voice no longer echoes itself or reads out markdown.

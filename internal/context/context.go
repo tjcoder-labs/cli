@@ -56,7 +56,7 @@ const DefaultEnvironmentTemplate = `[execution-context]
 
 [presentation]
 - Show files and live command output in the TUI canvas with ui_control (panel=canvas; pass command for watch mode). Prefer the canvas over open_in_ide.
-- When Voice is on, your full reply is shown on screen and a short spoken summary is read aloud.
+- When Voice is on, your reply is read aloud: keep it to a sentence or two of plain speech.
 `
 
 // Build gathers runtime context with fault tolerance.

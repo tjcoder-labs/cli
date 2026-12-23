@@ -222,7 +222,7 @@ type slashCommand struct {
 // palette. Keep in sync with handleSlashCommand's switch.
 var slashCommands = []slashCommand{
 	{"help", "Show this command reference"},
-	{"voice", "Toggle speech output; /voice listen transcribes speech"},
+	{"voice", "Spoken replies on or off; /voice call talks both ways, /voice listen dictates"},
 	{"agent", "Open the agent selector"},
 	{"agentinfo", "View the current agent prompt"},
 	{"tools", "Toggle tools on or off"},
@@ -2217,7 +2217,7 @@ func (a *App) globalKeys(event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	}
 	// Voice barge-in: Esc while speaking aborts TTS and yields the floor.
-	if event.Key() == tcell.KeyEscape && a.voice.Enabled && a.voice.Speaking {
+	if event.Key() == tcell.KeyEscape && a.voiceSpeaking() {
 		a.onBargeIn()
 		return nil
 	}
@@ -2785,7 +2785,7 @@ func (a *App) openConfigModal() {
 	})
 
 	// --- Voice model ---
-	voiceNames := append([]string{"(fast model)", "(synthesis off)"}, compactNames[1:]...)
+	voiceNames := append([]string{"(the reply itself)", "(synthesis off)"}, compactNames[1:]...)
 	voiceIdx := 0
 	if work.VoiceModel == "off" {
 		voiceIdx = 1
@@ -2799,7 +2799,7 @@ func (a *App) openConfigModal() {
 	}
 	form.AddDropDown("Voice model", voiceNames, voiceIdx, func(option string, _ int) {
 		switch option {
-		case "(fast model)":
+		case "(the reply itself)":
 			work.VoiceModel = ""
 		case "(synthesis off)":
 			work.VoiceModel = "off"
@@ -3019,11 +3019,9 @@ func (a *App) buildEnvironmentInfo() ctxpkg.Info {
 	info.Model = a.currentModel
 	info.Provider = providerLabel(a.provider)
 	info.Agent = a.currentAgent.Name
-	a.voice.mu.Lock()
-	if a.voice.Enabled {
+	if a.voiceOn() {
 		info.Voice = "on"
 	}
-	a.voice.mu.Unlock()
 	return info
 }
 
@@ -4219,6 +4217,9 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 	if env := a.renderedEnvironment(); env != "" {
 		agentCfg.Prompt = env + "\n\n" + agentCfg.Prompt
 	}
+	if a.voiceOn() {
+		agentCfg.Prompt += "\n\n" + voiceCallPrompt
+	}
 	model := a.currentModel
 	if agentCfg.DefaultModel != "" && agentNameOverride != "" {
 		// A scheduled turn naming a different agent runs on that
@@ -4247,8 +4248,8 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 		nextHistory, err := a.runner.Run(ctx, history, prompt, agentCfg, model, enabled, a.handleEvent)
 		a.postUI(func() {
 			a.flushMarkdownStreams()
-			a.flushVoiceSpeech()
 			if err != nil {
+				a.resetVoiceTurn()
 				errText := fmt.Sprintf("error: %v", err)
 				if isReasoningRelated(errText) {
 					fmt.Fprintf(a.reasoning, "\n["+a.palette.HexAlert+"::b]✗ %s[-:-:-]\n", tview.Escape(errText))
@@ -4277,6 +4278,7 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 					}
 				}
 			} else {
+				a.flushVoiceSpeech()
 				a.ergoKeyRejected = false
 				a.assistantState = "replied"
 				a.assistantStamp = formatTimestamp(time.Now())
@@ -4401,6 +4403,7 @@ func (a *App) handleEvent(event tooling.Event) {
 			a.transcript.ScrollToEnd()
 			a.addReferencesFromText(event.Text)
 		case tooling.EventToolStart:
+			a.onVoiceTool()
 			a.appendActivity(fmt.Sprintf("["+a.palette.HexViolet+"]→ %s[-] %s", tview.Escape(event.ToolName), tview.Escape(event.Text)))
 			a.addReferencesFromText(event.Text)
 		case tooling.EventToolResult:
@@ -4464,6 +4467,7 @@ func (a *App) handleEvent(event tooling.Event) {
 				a.recordTurnUsage(*event.Turn)
 			}
 		case tooling.EventSteering:
+			a.resetVoiceTurn() // the cut-off reply is not worth saying
 			// Transcript line was already drawn at queue time
 			// (submit / submitScheduled) so the user sees it
 			// immediately. Emitting again here would duplicate it.

@@ -213,7 +213,7 @@ Type a message to chat, or use slash commands. Start typing `/` to see inline su
 | `/task` · `/tasks` | Create a task · open the interactive task pane |
 | `/memory` | Manage persistent memories |
 | `/reminder` · `/trigger` | Create a reminder · trigger an event |
-| `/voice` · `/voice listen` | Spoken replies on or off · dictate (see [Voice](#voice)) |
+| `/voice call` · `/voice` | Talk both ways · spoken replies only (see [Voice](#voice)) |
 | `/mcp` | Connect MCP servers, or open a [tunnel](#mcp-tunnels) |
 | `/canvas` · `/watch` | Open a file beside the chat · watch a command's live output |
 | `/add` · `/use` | Add another folder or an SSH host · switch between them |
@@ -232,9 +232,12 @@ Editors and selectors (config, environment, agent/model/tool pickers) open **in 
 
 ## Voice
 
-- `/voice` turns spoken replies on or off.
-- `/voice listen` turns the microphone on and types what you say. It keeps listening through pauses until `/voice stop`. Start talking and a spoken reply stops.
-- **Auto-send each dictation** in `/config` chooses whether each phrase is sent as its own message (the default) or collects in the input until you press Enter.
+Voice works like a phone call: talk, pause, and the agent answers in a sentence or two. The full reply stays on screen.
+
+- `/voice call` turns on spoken replies and the microphone together. `/voice stop` turns the microphone off.
+- `/voice` turns only spoken replies on or off, and `/voice listen` only the microphone.
+- The microphone is closed while the agent talks. Press Esc to cut it short.
+- **Auto-send each dictation** in `/config` chooses whether a pause sends what you said (the default) or collects it in the input until you press Enter.
 
 On Android, voice uses the phone's own speech recognizer and voices. Install the Termux:API app, then run `pkg install termux-api`.
 

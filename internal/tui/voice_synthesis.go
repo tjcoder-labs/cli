@@ -35,36 +35,28 @@ func (a *App) synthesizeVoice(ctx context.Context, raw string) (string, error) {
 	return strings.TrimSpace(msg.Content), nil
 }
 
-// voiceModel prefers an explicitly configured model. Otherwise it uses a
-// cheap tier available from the current provider, avoiding an unknown
-// provider-specific tag by falling back to the active model.
-func (a *App) voiceModel() string {
-	if m := strings.TrimSpace(a.config.VoiceModel); m != "" {
-		return m
-	}
-	if a.isErgoProvider() {
-		return "ergo-flash"
-	}
-	return a.currentModel
-}
+// voiceModel is the model set in /config to rewrite long replies for speech.
+// Empty means none: the agent's own reply is spoken.
+func (a *App) voiceModel() string { return strings.TrimSpace(a.config.VoiceModel) }
 
-func (a *App) speakSynthesized(raw string) {
-	// Short replies need no extra network round trip.
-	if len(raw) < 260 {
-		a.speak(a.optimizeForVoice(raw))
-		return
+// speakReply says a finished reply: its own words, cut short, unless a voice
+// model is set and the reply is long.
+func (a *App) speakReply(raw string) {
+	spoken := spokenReply(raw)
+	if m := a.voiceModel(); m != "" && m != "off" && len(raw) > 2*maxSpokenChars {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		text, err := a.synthesizeVoice(ctx, raw)
+		cancel()
+		// A small model sometimes repeats its instructions. Never read those out.
+		if err == nil && text != "" && !isEcho(spokenReply(text), voiceSynthesisPrompt) {
+			spoken = spokenReply(text)
+		}
 	}
-	model := a.voiceModel()
-	if model == "off" || a.runner == nil || a.runner.Provider == nil {
-		a.speak(a.optimizeForVoice(raw))
-		return
+	a.voice.mu.Lock()
+	repeat := spoken == a.voice.lastSpoken && time.Since(a.voice.quietAt) < repeatWindow
+	enabled := a.voice.Enabled
+	a.voice.mu.Unlock()
+	if enabled && !repeat {
+		a.speak(spoken)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	defer cancel()
-	spoken, err := a.synthesizeVoice(ctx, raw)
-	if err != nil || strings.TrimSpace(spoken) == "" {
-		a.appendActivity("Voice synthesis unavailable; using local summary")
-		spoken = a.optimizeForVoice(raw)
-	}
-	a.speak(spoken)
 }

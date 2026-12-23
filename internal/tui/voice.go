@@ -5,35 +5,58 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 )
 
-// VoiceState holds spoken replies. A separate synthesis call produces a
-// meeting-style summary; the full response remains in the transcript.
-// Barge-in (Esc while speaking) aborts TTS and speaks a brief "Go ahead".
-// Commentary is optimized to 1-2 short sentences.
+// VoiceState holds the voice call: spoken replies and the microphone. The full
+// reply always stays in the transcript; only a short part of it is spoken.
 //
-// All exported fields are guarded by mu. The TTS goroutine writes state
-// only while holding mu; the UI goroutine does the same. Never read
-// Speaking/Listening/ttsCmd without the lock.
+// All fields are guarded by mu. Never read Speaking or Listening without it.
 type VoiceState struct {
-	Enabled      bool
-	Listening    bool
-	Speaking     bool
-	BargeIn      bool
-	buf          strings.Builder
-	mu           sync.Mutex
-	ttsCmd       *exec.Cmd
+	Enabled   bool
+	Listening bool
+	Speaking  bool
+	mu        sync.Mutex
+
+	// buf is the reply text of the current step. A tool call clears it, so
+	// only the last step, the answer, is spoken.
+	buf strings.Builder
+	// beatSaid is set once this turn has said a short line before its tools.
+	beatSaid bool
+
+	// speech cancels the utterance in progress; speechID tells a finished
+	// utterance whether it is still the current one.
+	speech   context.CancelFunc
+	speechID int
+	// lastSpoken and quietAt feed the echo and repeat checks.
+	lastSpoken string
+	quietAt    time.Time
+
+	// listenCancel ends listening. passCancel ends one recognizer pass, so
+	// the microphone closes while the agent talks.
 	listenCancel context.CancelFunc
+	passCancel   context.CancelFunc
+	// userTalking is set while a recognizer pass has heard words.
+	userTalking bool
+}
+
+func (a *App) voiceOn() bool {
+	a.voice.mu.Lock()
+	defer a.voice.mu.Unlock()
+	return a.voice.Enabled
+}
+
+func (a *App) voiceSpeaking() bool {
+	a.voice.mu.Lock()
+	defer a.voice.mu.Unlock()
+	return a.voice.Speaking
 }
 
 func (a *App) isVoiceEligible() bool {
 	// Voice works for any provider; only a TTS backend is required.
-	if runtime.GOOS == "darwin" {
+	if voiceOS == "darwin" {
 		return true // native AVFoundation synthesizer is always available
 	}
 	return ttsBinary() != ""
@@ -42,7 +65,7 @@ func (a *App) isVoiceEligible() bool {
 // ttsBinary returns the system TTS binary name ("say" on Darwin,
 // "espeak" elsewhere) or "" if none is installed.
 func ttsBinary() string {
-	if runtime.GOOS == "darwin" {
+	if voiceOS == "darwin" {
 		if _, err := exec.LookPath("say"); err == nil {
 			return "say"
 		}
@@ -73,12 +96,11 @@ func (a *App) toggleVoice() {
 	a.voice.mu.Unlock()
 
 	if enabled {
-		a.appendActivity("Voice output on; /voice listen starts microphone transcription")
-		a.speakBrief("Voice mode on. Say voice listen to dictate your next message.")
+		a.appendActivity("Spoken replies on. /voice listen turns the microphone on; /voice call does both")
+		a.speak("Voice on.")
 	} else {
 		a.stopVoiceInput(false)
 		a.stopTTS()
-		a.duckMusic(false, false)
 		a.appendActivity("Voice mode off")
 	}
 }
@@ -95,70 +117,47 @@ func (a *App) onCommentary(text string) {
 	a.voice.buf.WriteString(text)
 }
 
-func (a *App) flushVoiceSpeech() {
-	if !a.isVoiceEligible() {
-		return
-	}
+// onVoiceTool runs when the model calls a tool. A short line before the first
+// tool ("Let me check") is spoken; anything else written between tools is only
+// shown.
+func (a *App) onVoiceTool() {
 	a.voice.mu.Lock()
-	if !a.voice.Enabled {
-		a.voice.mu.Unlock()
-		return
-	}
-	raw := a.voice.buf.String()
+	text := a.voice.buf.String()
 	a.voice.buf.Reset()
+	say := a.voice.Enabled && !a.voice.beatSaid
+	beat := ""
+	if say {
+		if beat = spokenBeat(text); beat != "" {
+			a.voice.beatSaid = true
+		}
+	}
 	a.voice.mu.Unlock()
-	if strings.TrimSpace(raw) == "" {
+	if beat != "" {
+		a.speak(beat)
+	}
+}
+
+// resetVoiceTurn drops reply text that must not be spoken: the user has said
+// something new, or the turn failed.
+func (a *App) resetVoiceTurn() {
+	a.voice.mu.Lock()
+	a.voice.buf.Reset()
+	a.voice.beatSaid = false
+	a.voice.mu.Unlock()
+}
+
+// flushVoiceSpeech speaks the answer once the turn is over.
+func (a *App) flushVoiceSpeech() {
+	a.voice.mu.Lock()
+	raw := a.voice.buf.String()
+	enabled := a.voice.Enabled
+	a.voice.mu.Unlock()
+	a.resetVoiceTurn()
+	if !enabled || !a.isVoiceEligible() || strings.TrimSpace(raw) == "" {
 		return
 	}
 	// Keep speech asynchronous and never delay transcript rendering.
-	go a.speakSynthesized(raw)
-}
-
-func (a *App) optimizeForVoice(completion string) string {
-	s := sanitizeForSpeech(completion)
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.TrimSpace(s)
-	sentences := strings.Split(s, ".")
-	var out []string
-	for _, sent := range sentences {
-		sent = strings.TrimSpace(sent)
-		if sent != "" && len(out) < 2 {
-			out = append(out, sent)
-		}
-	}
-	if len(out) == 0 {
-		return s
-	}
-	return strings.Join(out, ". ") + "."
-}
-
-// sanitizeForSpeech strips markdown and HTML so the TTS engine reads words
-// instead of spelling out tags and angle brackets. It also drops URLs and
-// code fences, which are meaningless when spoken aloud.
-func sanitizeForSpeech(s string) string {
-	// Remove fenced code blocks entirely.
-	re := regexp.MustCompile("(?s)```.*?```")
-	s = re.ReplaceAllString(s, "")
-	re = regexp.MustCompile("(?s)~~~.*?~~~")
-	s = re.ReplaceAllString(s, "")
-	// Remove inline code spans and markdown links, keeping link text.
-	re = regexp.MustCompile("`[^`]*`")
-	s = re.ReplaceAllString(s, "")
-	re = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	s = re.ReplaceAllString(s, "$1")
-	// Strip remaining markdown emphasis/heading markers and HTML tags.
-	re = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
-	s = re.ReplaceAllString(s, "")
-	for _, c := range []string{"**", "__", "##", "#", "*", "_", ">"} {
-		s = strings.ReplaceAll(s, c, "")
-	}
-	// Collapse URLs to nothing (spoken links are noise).
-	re = regexp.MustCompile(`https?://\S+`)
-	s = re.ReplaceAllString(s, "")
-	// Collapse runs of whitespace.
-	re = regexp.MustCompile(`\s+`)
-	s = re.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
+	go a.speakReply(raw)
 }
 
 // nativeSpeechScript speaks one utterance, or lists installed voices when
@@ -216,6 +215,25 @@ func nativeSpeechScriptPath(ctx context.Context) (string, error) {
 	return path, nil
 }
 
+// nativeSpeaker returns the command that runs the native helper. It is compiled
+// once and cached: running the script directly compiles it every time, which
+// puts a second or more of silence before each reply.
+func nativeSpeaker(ctx context.Context, args ...string) (*exec.Cmd, error) {
+	script, err := nativeSpeechScriptPath(ctx)
+	if err != nil {
+		return nil, err
+	}
+	exe := strings.TrimSuffix(script, ".swift")
+	built, err := os.ReadFile(exe + ".built")
+	if err != nil || string(built) != nativeSpeechScript {
+		if exec.CommandContext(ctx, "swiftc", "-O", script, "-o", exe).Run() != nil ||
+			os.WriteFile(exe+".built", []byte(nativeSpeechScript), 0o600) != nil {
+			return exec.CommandContext(ctx, "swift", append([]string{script}, args...)...), nil
+		}
+	}
+	return exec.CommandContext(ctx, exe, args...), nil
+}
+
 // sayKnowsVoice reports whether `say -v <name>` accepts the configured voice.
 func sayKnowsVoice(name string) bool {
 	if name == "" {
@@ -246,121 +264,142 @@ func sayKnowsVoice(name string) bool {
 	return false
 }
 
-func (a *App) speak(text string) {
-	if strings.TrimSpace(text) == "" {
-		return
-	}
+// speechCommands returns the commands that say text, in order.
+func (a *App) speechCommands(ctx context.Context, text string) ([]*exec.Cmd, error) {
 	voiceName := strings.TrimSpace(a.config.VoiceName)
 	// Siri voices (Nicky, Nora, …) exist only in AVFoundation, and an empty
 	// name should use the System Settings voice. Both cases need the native
 	// synthesizer; `say` would silently substitute a different speaker.
-	if runtime.GOOS == "darwin" && (voiceName == "" || !sayKnowsVoice(voiceName)) {
-		a.speakViaNative(text, voiceName)
-		return
+	if voiceOS == "darwin" && (voiceName == "" || !sayKnowsVoice(voiceName)) {
+		cmd, err := nativeSpeaker(ctx, voiceName, text)
+		return []*exec.Cmd{cmd}, err
 	}
 	bin := ttsBinary()
 	if bin == "" {
-		return
+		return nil, nil
 	}
-	a.stopTTS()
-
-	var args []string
+	flag, parts := "-v", []string{text}
 	if bin == "termux-tts-speak" {
-		// termux-tts-speak -l <lang> -n <engine> -p <pitch> -r <rate> <text>.
-		// VoiceName, when set, holds the engine id (e.g. com.google.android.tts).
-		if voiceName != "" {
-			args = append(args, "-n", voiceName)
-		}
-		args = append(args, text)
-	} else {
-		args = []string{}
-		if voiceName != "" {
-			args = append(args, "-v", voiceName)
-		}
-		args = append(args, text)
+		// -n is the engine id (com.google.android.tts). Android finishes a
+		// sentence it was already given, so hand it one at a time: stopping
+		// then cuts everything after the current sentence.
+		flag, parts = "-n", splitSentences(text)
 	}
-	cmd := exec.Command(bin, args...)
-	a.voice.mu.Lock()
-	a.voice.ttsCmd = cmd
-	a.voice.Speaking = true
-	a.voice.mu.Unlock()
-	a.duckMusic(true, a.voice.Listening)
-
-	go func() {
-		_ = cmd.Run()
-		// Brief debounce so rapid flush cycles don't cut each other off.
-		time.Sleep(50 * time.Millisecond)
-		a.voice.mu.Lock()
-		if a.voice.ttsCmd == cmd {
-			a.voice.ttsCmd = nil
-			a.voice.Speaking = false
+	var cmds []*exec.Cmd
+	for _, p := range parts {
+		args := []string{p}
+		if voiceName != "" {
+			args = []string{flag, voiceName, p}
 		}
-		listening := a.voice.Listening
-		a.voice.mu.Unlock()
-		a.duckMusic(false, listening)
-	}()
+		cmds = append(cmds, exec.CommandContext(ctx, bin, args...))
+	}
+	return cmds, nil
 }
 
-func (a *App) speakBrief(text string) { a.speak(text) }
-
-// speakViaNative runs the AVFoundation speaker so the exact configured voice
-// is used. It registers its process for barge-in cancellation like `say`.
-func (a *App) speakViaNative(text, voiceName string) {
-	a.stopTTS()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	script, err := nativeSpeechScriptPath(ctx)
-	if err != nil {
-		cancel()
+// speak says text, replacing anything being said. It returns at once. The
+// microphone is closed for as long as it talks, so it never hears itself.
+func (a *App) speak(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" || os.Getenv("CODER_TTS_DISABLE") == "1" {
 		return
 	}
-	cmd := exec.CommandContext(ctx, "swift", script, voiceName, text)
+	a.stopTTS()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	a.voice.mu.Lock()
-	a.voice.ttsCmd = cmd
-	a.voice.Speaking = true
+	a.voice.speechID++
+	id := a.voice.speechID
+	a.voice.speech = cancel
 	a.voice.mu.Unlock()
-	a.duckMusic(true, a.voice.Listening)
+
 	go func() {
 		defer cancel()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			msg := strings.TrimSpace(string(out))
-			if msg != "" {
-				a.postUI(func() { a.appendActivity("Voice output failed: " + firstLine(msg)) })
+		if !a.waitForUserToFinish(ctx) {
+			return
+		}
+		a.voice.mu.Lock()
+		if a.voice.speechID != id || ctx.Err() != nil {
+			a.voice.mu.Unlock()
+			return
+		}
+		a.voice.Speaking = true
+		a.voice.lastSpoken = text
+		pass, listening := a.voice.passCancel, a.voice.Listening
+		a.voice.mu.Unlock()
+		if pass != nil {
+			pass()
+		}
+		a.duckMusic(true, listening)
+
+		cmds, err := a.speechCommands(ctx, text)
+		for _, cmd := range cmds {
+			if err != nil || ctx.Err() != nil {
+				break
+			}
+			ownProcessGroup(cmd)
+			var out []byte
+			if out, err = cmd.CombinedOutput(); err != nil && ctx.Err() == nil {
+				msg := firstLine(strings.TrimSpace(string(out)))
+				if msg == "" {
+					msg = err.Error()
+				}
+				a.postUI(func() { a.appendActivity("Voice output failed: " + msg) })
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+
 		a.voice.mu.Lock()
-		if a.voice.ttsCmd == cmd {
-			a.voice.ttsCmd = nil
+		current := a.voice.speechID == id
+		if current {
 			a.voice.Speaking = false
+			a.voice.quietAt = time.Now()
 		}
-		listening := a.voice.Listening
+		listening = a.voice.Listening
 		a.voice.mu.Unlock()
-		a.duckMusic(false, listening)
+		if current {
+			a.duckMusic(false, listening)
+		}
 	}()
 }
 
+// waitForUserToFinish holds a reply while the user is mid-sentence. Their
+// message then replaces it, or it is spoken in the pause. False means the
+// reply was cancelled.
+func (a *App) waitForUserToFinish(ctx context.Context) bool {
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
+		a.voice.mu.Lock()
+		talking := a.voice.userTalking
+		a.voice.mu.Unlock()
+		if !talking {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return ctx.Err() == nil
+}
+
+// stopTTS stops the agent talking, or a reply that is about to be spoken.
 func (a *App) stopTTS() {
 	a.voice.mu.Lock()
-	cmd := a.voice.ttsCmd
-	a.voice.ttsCmd = nil
+	cancel := a.voice.speech
+	a.voice.speech = nil
+	a.voice.speechID++
+	if a.voice.Speaking {
+		a.voice.quietAt = time.Now()
+	}
 	a.voice.Speaking = false
 	listening := a.voice.Listening
 	a.voice.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	if cancel != nil {
+		cancel()
 	}
 	a.duckMusic(false, listening)
 }
 
+// onBargeIn handles Esc while the agent talks: it stops and listens.
 func (a *App) onBargeIn() {
-	a.voice.mu.Lock()
-	enabled := a.voice.Enabled
-	speaking := a.voice.Speaking
-	a.voice.mu.Unlock()
-	if !enabled || !speaking {
-		return
-	}
 	a.stopTTS()
-	a.speakBrief("Go ahead")
-	a.appendActivity("Barge-in: Go ahead")
+	a.appendActivity("Stopped talking")
 }
