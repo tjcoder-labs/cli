@@ -93,7 +93,7 @@ func (r *Registry) SetDelegationFactory(f DelegationProviderFactory) {
 	}
 	hub := &delegationHub{records: map[string]*delegationRecord{}}
 	r.tools["delegate"] = delegationTool{factory: f, hub: hub}
-	r.tools["collect"] = collectTool{hub: hub}
+	r.tools["collect"] = collectTool{factory: f, hub: hub}
 }
 
 func NewRegistry(provider client.Provider) *Registry {

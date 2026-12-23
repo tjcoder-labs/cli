@@ -88,6 +88,7 @@ func (a *App) startVoiceTurn(ask string) {
 	a.voice.turn = t
 	a.voice.saidThisTurn = nil
 	a.voice.hushed = false
+	a.voice.lastWorkCue = time.Time{}
 	a.voice.mu.Unlock()
 	go a.warmUp()
 	go a.narrate(ctx, t)
@@ -112,6 +113,11 @@ func (a *App) narrate(ctx context.Context, t *voiceTurn) {
 		}
 		gap := narratorGaps[min(n, len(narratorGaps)-1)]
 		a.voice.mu.Lock()
+		if t.running > 0 && a.voice.narratorMayTalk(t, workingCueAfter) && a.voice.workCueDue(time.Now(), workingCueEvery) {
+			a.voice.mu.Unlock()
+			a.queueCue(cueWorking, true)
+			continue
+		}
 		if !a.voice.narratorMayTalk(t, gap) {
 			a.voice.mu.Unlock()
 			continue
@@ -163,8 +169,8 @@ func (a *App) narrate(ctx context.Context, t *voiceTurn) {
 // mu.
 func (v *VoiceState) narratorMayTalk(t *voiceTurn, gap time.Duration) bool {
 	since := t.started
-	if v.quietAt.After(since) {
-		since = v.quietAt
+	if v.talkedAt.After(since) {
+		since = v.talkedAt
 	}
 	return v.Enabled && !v.hushed && v.turn == t && !v.Speaking && !v.userTalking && !v.replyOpen &&
 		len(v.queue) == 0 && time.Since(since) >= gap
@@ -185,10 +191,7 @@ func narrationLines(raw string, said []string) []string {
 	}
 	s[0] = clipWords(s[0], maxNarrationChars)
 	text := strings.Join(s, " ")
-	if isEcho(text, narratorPrompt) {
-		return nil
-	}
-	for _, old := range said {
+	for _, old := range append(splitSentences(narratorPrompt), said...) {
 		if isEcho(text, old) {
 			return nil
 		}

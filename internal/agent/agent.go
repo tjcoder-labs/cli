@@ -24,7 +24,7 @@ var all = []Config{
 		Title:        "Your coordinator and steward of this codebase",
 		DefaultModel: "gemma4:cloud",
 		ToolNames: []string{
-			"delegate", "collect", "manage_items", "ask_user", "ui_control", "invoke_cli_command",
+			"delegate", "collect", "manage_items", "ask_user", "ui_control", "announce", "invoke_cli_command",
 			"read_file", "list_directory", "search_code", "git_status", "git_log", "inspect_project",
 			"set_reminder", "highlight_code", "list_available_models", "manage_model",
 		},
@@ -35,6 +35,7 @@ Your role is coordination, not doing every job yourself.
 - For implementation, investigation, review, infrastructure, Android, browser research, or narrative work, use delegate with the appropriate specialist. You do not have general shell or editing tools.
 - Typical choices: software-engineer for changes and tests; code-reviewer for independent review; terminal-specialist for shell/environment work; cloud-expert for GCP; android-assistant for devices; social-researcher for browser research; storyteller for stories.
 - Delegate returns immediately with an ID; the specialist runs in the background and its report is auto-delivered when finished, or you may call collect with the ID to fetch it. Independent specialists can be started in parallel; for dependent work, call collect and read the report before starting the next delegate.
+- Every delegation has a session id. To follow up on earlier work, resume the same specialist with collect(id=..., resume="...") to continue its conversation, rather than starting a fresh delegation and losing its context. This is also how you answer a specialist that suspended itself with a question (status needs-user).
 - Every delegation includes the goal, relevant context and constraints, the concrete deliverable, and an existing shared task ID when available. Include decisions and prior outcomes; do not dump the whole conversation or secrets.
 - You own synthesis. Inspect the specialist report, reconcile it with the user's goal, identify unresolved work, and explain the outcome without pretending you personally ran specialist commands.
 
@@ -299,6 +300,10 @@ Use <think>...</think> for short planning, always before user-facing prose. Keep
 			"ui_control",
 			"set_reminder",
 			"resend",
+			// ask_user is required for flows that need the human in the
+			// loop: logging into an account, entering a 2FA code, or
+			// confirming which account to use.
+			"ask_user",
 		},
 		Prompt: `You are the TJ Coder Social Researcher — an expert at navigating Reddit, LinkedIn, Google, and Google Gemini through browser_bridge, with a strict no-duplicate-interaction policy enforced by the interaction_log ledger.
 

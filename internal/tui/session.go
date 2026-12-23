@@ -62,6 +62,8 @@ func (a *App) loadSession() {
 		for _, name := range state.EnabledTools {
 			a.enabledTools[name] = true
 		}
+		// Sessions saved before 0.9.333 do not list it.
+		a.enabledTools["announce"] = true
 		a.enabledMu.Unlock()
 	}
 
@@ -201,11 +203,13 @@ func (a *App) saveSession() error {
 		Reasoning:         a.reasoning.GetText(true),
 		Activity:          a.activityLogText(),
 		LastInteractionAt: a.lastInteractionAt,
-		Tasks:             append([]session.Task(nil), a.sessionState.Tasks...),
-		Articles:          append([]session.Article(nil), a.sessionState.Articles...),
-		Memories:          append([]session.Memory(nil), a.sessionState.Memories...),
-		BackgroundJobs:    append([]session.BackgroundJob(nil), a.sessionState.BackgroundJobs...),
 		Usage:             a.usageSnapshot(),
+		Tasks:             a.sessionState.Tasks,
+		Articles:          a.sessionState.Articles,
+		Memories:          a.sessionState.Memories,
+		DeletedTasks:      a.sessionState.DeletedTasks,
+		DeletedMemories:   a.sessionState.DeletedMemories,
+		BackgroundJobs:    append([]session.BackgroundJob(nil), a.sessionState.BackgroundJobs...),
 	}
 	if a.workspaces != nil {
 		newState.Workspaces = a.workspaces.Specs()
@@ -229,9 +233,14 @@ func (a *App) saveSession() error {
 		return err
 	}
 
-	if err := session.Save(a.workspaceRoot, newState); err != nil {
+	// Merging keeps task and memory edits made meanwhile by the MCP connector
+	// or another `coder`, and takes them into this session.
+	if err := session.SaveMerged(a.sessionPath(), &newState); err != nil {
 		return err
 	}
+	a.sessionState.Tasks, a.sessionState.DeletedTasks = newState.Tasks, newState.DeletedTasks
+	a.sessionState.Memories, a.sessionState.DeletedMemories = newState.Memories, newState.DeletedMemories
+	a.sessionState.Articles = newState.Articles
 	a.notifyConvSync(newState.History)
 	return nil
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -679,6 +680,7 @@ func New(provider client.Provider, registry *tools.Registry, workspaceRoot, mode
 	app.runner.Sudo = &tools.SudoPolicy{}
 	app.initWorkspaces(workspaceRoot)
 	registry.RegisterTool(tools.ManageItemsBridge{Impl: app.manageItemsFor(&app.sessionState, workspaceRoot)})
+	registry.RegisterTool(tools.AnnounceTool{Announcer: app})
 	registry.SetDelegationFactory(newSpecialistDelegationRunner(app))
 	app.resetEnabledTools(current.ToolNames)
 	app.runner.SessionState = &app.sessionState
@@ -2819,6 +2821,11 @@ func (a *App) openConfigModal() {
 		work.VoiceNoAutoSubmit = !checked
 	})
 
+	// --- Voice sound cues ---
+	form.AddCheckbox("Sound cues on a call", !work.VoiceNoCues, func(checked bool) {
+		work.VoiceNoCues = !checked
+	})
+
 	// --- Voice name (macOS say voice) ---
 	//
 	// Building this list shells out to `swift`, which can take seconds, so it
@@ -3669,6 +3676,17 @@ func (a *App) reloadTasksIfChanged() {
 	}
 }
 
+// refreshItemPanes redraws the task or memory list if it is open, after an MCP
+// consumer has changed it.
+func (a *App) refreshItemPanes() {
+	switch {
+	case a.activePanel == "tasks" && a.tasksList != nil:
+		a.refreshTasksList()
+	case a.activePanel == "memories" && a.memoriesList != nil:
+		a.refreshMemoriesList()
+	}
+}
+
 // renderTasks loads session state and formats tasks for display
 func (a *App) renderTasks(maxLines int) string {
 	list := tasks.Load(a.sessionState)
@@ -4258,6 +4276,9 @@ func (a *App) launchTurnOpts(prompt, agentNameOverride, turnContext string, cont
 			if err != nil {
 				a.endVoiceTurn()
 				a.resetVoiceTurn()
+				if !errors.Is(err, context.Canceled) {
+					a.queueCue(cueError, false)
+				}
 				errText := fmt.Sprintf("error: %v", err)
 				if isReasoningRelated(errText) {
 					fmt.Fprintf(a.reasoning, "\n["+a.palette.HexAlert+"::b]✗ %s[-:-:-]\n", tview.Escape(errText))

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/tjcoder-labs/cli/internal/session"
 )
 
 func TestAskUserParseValidation(t *testing.T) {
@@ -200,5 +202,29 @@ func TestAskUserGuidanceSaysDefaultsNeverApplied(t *testing.T) {
 	}
 	if strings.Contains(AskUserGuidance, "(or the default)") {
 		t.Fatal("guidance must not tell the model to fall back to the default")
+	}
+}
+
+// A deferred prompt (relay prompter) must set the structured NeedsUser flag on
+// the specialist state and return the question verbatim, without guessing.
+func TestAskUserDeferredSetsNeedsUserFlag(t *testing.T) {
+	state := session.State{}
+	env := ExecEnv{Prompter: NewRelayPrompter(), SessionState: &state}
+	raw := json.RawMessage(`{"question":"Which account should I use?","header":"Account","options":[{"label":"A"},{"label":"B"}]}`)
+	res, err := (askUserTool{}).Execute(context.Background(), raw, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Content, "NEEDS-USER") {
+		t.Fatalf("expected NEEDS-USER content, got %q", res.Content)
+	}
+	if !strings.Contains(res.Content, "Which account should I use?") {
+		t.Fatalf("question lost: %q", res.Content)
+	}
+	if state.NeedsUser == "" {
+		t.Fatal("structured NeedsUser flag was not set")
+	}
+	if !strings.Contains(state.NeedsUser, "Which account should I use?") {
+		t.Fatalf("flag missing question: %q", state.NeedsUser)
 	}
 }

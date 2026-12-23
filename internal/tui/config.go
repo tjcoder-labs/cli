@@ -56,6 +56,10 @@ type AppConfig struct {
 	// VoiceNoAutoSubmit disables the default auto-send behavior for voice
 	// dictation, so fragments accumulate in the input field until Enter.
 	VoiceNoAutoSubmit bool `json:"voiceNoAutoSubmit,omitempty"`
+	// VoiceNoCues turns off the voice call sound palette. When false (the
+	// default) short tones signal listening, heard, working, done, error and
+	// a waiting question, so a call is easy to follow without looking.
+	VoiceNoCues bool `json:"voiceNoCues,omitempty"`
 	// AutoCompactPercent is the context-window fill percentage at which
 	// the app automatically compacts history when a turn settles. 0
 	// (the default) disables automatic compaction; a positive value

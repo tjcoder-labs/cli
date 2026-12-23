@@ -133,7 +133,7 @@ func (s *Store) Create(state session.State, in CreateInput) (CreateResult, error
 	if source == "" {
 		source = "local"
 	}
-	now := s.clock().UTC().Format(time.RFC3339)
+	now := session.Stamp(s.clock())
 	m := Memory{
 		ID:        s.ids.New(),
 		Title:     title,
@@ -163,7 +163,7 @@ func (s *Store) Update(state session.State, in UpdateInput) (UpdateResult, error
 	if id == "" {
 		return UpdateResult{}, fmt.Errorf("id is required")
 	}
-	now := s.clock().UTC().Format(time.RFC3339)
+	now := session.Stamp(s.clock())
 	mems := append([]Memory(nil), state.Memories...)
 	for i := range mems {
 		if mems[i].ID != id {
@@ -213,6 +213,7 @@ func (s *Store) Delete(state session.State, id string) (session.State, bool) {
 	}
 	if removed {
 		state.Memories = kept
+		state.DeletedMemories = session.MarkDeleted(state.DeletedMemories, id)
 	}
 	return state, removed
 }

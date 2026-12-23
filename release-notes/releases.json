@@ -3,6 +3,100 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.333",
+      "date": "2026-12-23",
+      "title": "Announcements you can hear",
+      "summary": "An agent can tell you something out loud on your device, and changes to tasks and memories no longer get lost.",
+      "changes": {
+        "added": [
+          {
+            "text": "The announce tool plays a tone, says a short line, and plays a tone.",
+            "details": "The agent can use it, and so can Claude, ChatGPT or Grok over an MCP tunnel, for example at the end of a long job. It works with voice mode off."
+          }
+        ],
+        "changed": [
+          {
+            "text": "On a call, the tone for your turn plays before the microphone opens.",
+            "details": "The recognizer used to drown it out."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "Task and memory changes made over an MCP tunnel are saved at once, and the app no longer overwrites them.",
+            "details": "A deleted task stays deleted."
+          },
+          {
+            "text": "A specialist that is still running cannot be resumed a second time, and a failed resume keeps its conversation."
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.9.332",
+      "date": "2026-12-23",
+      "title": "Resumable specialists",
+      "summary": "A delegation can now be resumed with its context intact, so a specialist that stopped for the user can keep going instead of starting over.",
+      "changes": {
+        "added": [
+          {
+            "text": "Delegations can be resumed with collect(id=..., resume=\"...\") to continue the same specialist conversation.",
+            "details": "Every delegation has a session id. A finished or waiting specialist can be resumed with a follow-up note or the user's answer, preserving its transcript across a TUI restart. Resuming is preferred over a fresh delegation when following up on earlier work.",
+            "highlight": true
+          },
+          {
+            "text": "A specialist that needs the user now suspends itself with a question the coordinator can answer or relay.",
+            "details": "Specialists no longer draw their own question cards. Their ask_user questions come back to the coordinator, which answers from context or asks the user, then resumes the same thread."
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.9.330",
+      "date": "2026-12-23",
+      "title": "Voice cues that ring true",
+      "summary": "Voice call sound cues are hand-picked recordings, and they play in the right order so the listening tone is never swallowed by the microphone.",
+      "changes": {
+        "changed": [
+          {
+            "text": "Voice call sound cues are now hand-picked recordings instead of synthesized tones.",
+            "details": "The six cues are embedded mono WAV recordings chosen by ear, so every call sounds exactly as intended.",
+            "highlight": true
+          },
+          {
+            "text": "The listening cue now finishes before the microphone opens, so it is never cut off.",
+            "details": "On Android the speech recognizer ducks other audio as it starts; the cue is played out first, then the microphone opens."
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.9.329",
+      "date": "2026-12-23",
+      "title": "Sound cues for voice calls",
+      "summary": "Short tones tell you when it is your turn, and a pause in the middle of a sentence no longer sends half of it.",
+      "changes": {
+        "added": [
+          {
+            "text": "Voice calls play short tones: your turn, heard you, working, done, error, and a question that needs you.",
+            "details": "Sound cues on a call in /config turns them off.",
+            "commands": [
+              "/config"
+            ]
+          }
+        ],
+        "changed": [
+          {
+            "text": "The voice has more of its ship's computer manner."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "A sentence that stops at a word like \"for\" or \"and\" waits up to four seconds for the rest, instead of being sent in two halves."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.328",
       "date": "2026-12-23",
       "title": "A voice that keeps up",

@@ -21,6 +21,8 @@ type spokenLine struct {
 	// narration is a progress line from voice_narrator.go. It is dropped if
 	// the agent's own words arrive first.
 	narration bool
+	// cue is a tone to play instead of text.
+	cue cueKind
 }
 
 // replyGap is how long the speaker waits for the next sentence of a reply that
@@ -55,8 +57,25 @@ func (a *App) say(narration bool, lines ...string) {
 			continue
 		}
 		a.voice.saidThisTurn = append(a.voice.saidThisTurn, key)
-		a.voice.queue = append(a.voice.queue, spokenLine{text, narration})
+		a.voice.queue = append(a.voice.queue, spokenLine{text: text, narration: narration})
 	}
+	a.startSpeaker()
+}
+
+// enqueue adds lines as they are, without the once-per-turn rule of say.
+func (a *App) enqueue(lines ...spokenLine) {
+	if os.Getenv("CODER_TTS_DISABLE") == "1" {
+		return
+	}
+	a.voice.mu.Lock()
+	defer a.voice.mu.Unlock()
+	a.voice.queue = append(a.voice.queue, lines...)
+	a.startSpeaker()
+}
+
+// startSpeaker starts the speaker if there is something to say and none is
+// running. The caller holds mu.
+func (a *App) startSpeaker() {
 	if len(a.voice.queue) == 0 || a.voice.speech != nil {
 		return
 	}
@@ -78,6 +97,7 @@ func (a *App) speechLoop(ctx context.Context, id int) {
 		return
 	}
 	waiting := time.Now()
+	var last cueKind // the tone played last, if nothing was said after it
 	for {
 		a.voice.mu.Lock()
 		if a.voice.speechID != id || ctx.Err() != nil {
@@ -90,28 +110,34 @@ func (a *App) speechLoop(ctx context.Context, id int) {
 				sleepCtx(ctx, 30*time.Millisecond)
 				continue
 			}
-			spoke := a.voice.Speaking
+			// The tone that hands over to the user comes before the
+			// microphone opens, so it is part of the speaking.
+			if cue := a.yourTurnCue(); cue != "" && cue != last {
+				a.voice.queue = append(a.voice.queue, spokenLine{cue: cue})
+				a.voice.mu.Unlock()
+				continue
+			}
 			a.voice.Speaking = false
 			a.voice.speech()
 			a.voice.speech = nil
+			a.voice.quietAt = time.Now()
+			if last != "" {
+				// A tone leaves no words in the room to wait out.
+				a.voice.quietAt = a.voice.quietAt.Add(-echoTail)
+			}
 			listening := a.voice.Listening
-			if spoke {
-				a.voice.quietAt = time.Now()
-			}
 			a.voice.mu.Unlock()
-			if spoke {
-				a.duckMusic(false, listening)
-			}
+			a.duckMusic(false, listening)
 			return
 		}
-		text := a.voice.queue[0].text
+		line := a.voice.queue[0]
 		a.voice.queue = a.voice.queue[1:]
 		started := !a.voice.Speaking
 		if started {
 			a.voice.Speaking = true
 			a.voice.lastSpoken = ""
 		}
-		a.voice.lastSpoken = strings.TrimSpace(a.voice.lastSpoken + " " + text)
+		a.voice.lastSpoken = strings.TrimSpace(a.voice.lastSpoken + " " + line.text)
 		pass, listening := a.voice.passCancel, a.voice.Listening
 		a.voice.mu.Unlock()
 		if started {
@@ -120,8 +146,15 @@ func (a *App) speechLoop(ctx context.Context, id int) {
 			}
 			a.duckMusic(true, listening)
 		}
-		if msg := a.sayOne(ctx, text); msg != "" && ctx.Err() == nil {
-			a.postUI(func() { a.appendActivity("Voice output failed: " + msg) })
+		if last = line.cue; last != "" {
+			playCue(ctx, last)
+		} else {
+			if msg := a.sayOne(ctx, line.text); msg != "" && ctx.Err() == nil {
+				a.postUI(func() { a.appendActivity("Voice output failed: " + msg) })
+			}
+			a.voice.mu.Lock()
+			a.voice.talkedAt = time.Now()
+			a.voice.mu.Unlock()
 		}
 		waiting = time.Now()
 	}
@@ -302,5 +335,11 @@ func (a *App) onBargeIn() {
 	a.voice.hushed = true
 	a.voice.mu.Unlock()
 	a.stopTTS()
+	a.voice.mu.Lock()
+	cue := a.yourTurnCue()
+	a.voice.mu.Unlock()
+	if cue != "" {
+		a.queueCue(cue, false)
+	}
 	a.appendActivity("Stopped talking")
 }

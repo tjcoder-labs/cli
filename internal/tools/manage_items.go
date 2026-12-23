@@ -14,6 +14,11 @@ import (
 type ManageItems struct {
 	trackerRegistry *tracking.Registry
 	sessionState    *session.State // Pointer to allow mutations
+	// sessionPath, when non-empty, is the on-disk session.json. It makes the
+	// on-disk copy the source of truth: reads reload from disk first, and
+	// writes save the merged result back immediately, so a tools-only
+	// connector never clobbers a running TUI's edits and vice versa.
+	sessionPath string
 }
 
 // NewManageItems creates a new item management tool.
@@ -22,6 +27,37 @@ func NewManageItems(registry *tracking.Registry, sessionState *session.State) *M
 		trackerRegistry: registry,
 		sessionState:    sessionState,
 	}
+}
+
+// WithSessionPath sets the session.json path this tool reloads from and saves
+// to. Without it the tool only mutates the in-memory pointer and the caller is
+// responsible for persisting.
+func (m *ManageItems) WithSessionPath(path string) *ManageItems {
+	m.sessionPath = path
+	return m
+}
+
+// reload brings in tasks, memories and articles another process has saved. The
+// rest of the state belongs to the running session and is left alone.
+func (m *ManageItems) reload() {
+	if m.sessionPath == "" {
+		return
+	}
+	if disk, exists, err := session.LoadFile(m.sessionPath); err == nil && exists {
+		session.MergeItems(m.sessionState, disk)
+	}
+}
+
+// persist saves the items at once, merged by id with what is on disk.
+func (m *ManageItems) persist() error {
+	if m.sessionPath == "" {
+		return nil
+	}
+	s := m.sessionState
+	return session.MergeItemsSave(m.sessionPath, session.State{
+		Tasks: s.Tasks, Memories: s.Memories, Articles: s.Articles,
+		DeletedTasks: s.DeletedTasks, DeletedMemories: s.DeletedMemories,
+	})
 }
 
 // Name returns the tool name.
@@ -94,6 +130,10 @@ func (m *ManageItems) Call(args map[string]interface{}) (string, error) {
 	if typeName == "" {
 		return "", fmt.Errorf("type is required")
 	}
+
+	// The on-disk copy is the source of truth: refresh before any read or
+	// write so this call sees edits another process (the TUI) just saved.
+	m.reload()
 
 	tracker := m.trackerRegistry.Get(typeName)
 	if tracker == nil {
@@ -200,8 +240,11 @@ func (m *ManageItems) handleCreate(tracker tracking.Tracker, args map[string]int
 		return "", err
 	}
 
-	// Persist the updated state
+	// Persist the updated state immediately, merged with the on-disk copy.
 	*m.sessionState = newState
+	if err := m.persist(); err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("Created %s: %s", tracker.Type(), tracker.Format(obj)), nil
 }
@@ -255,8 +298,11 @@ func (m *ManageItems) handleUpdate(tracker tracking.Tracker, args map[string]int
 		return "", err
 	}
 
-	// Persist the updated state
+	// Persist the updated state immediately, merged with the on-disk copy.
 	*m.sessionState = newState
+	if err := m.persist(); err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("Updated %s: %s", tracker.Type(), tracker.Format(obj)), nil
 }
@@ -275,8 +321,11 @@ func (m *ManageItems) handleDelete(tracker tracking.Tracker, args map[string]int
 		return "", fmt.Errorf("%s not found", tracker.Type())
 	}
 
-	// Persist the updated state
+	// Persist the updated state immediately, merged with the on-disk copy.
 	*m.sessionState = newState
+	if err := m.persist(); err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("Deleted %s %s", tracker.Type(), id), nil
 }

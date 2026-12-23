@@ -240,6 +240,8 @@ Voice works like a phone call: talk, pause, and the agent answers in a sentence 
 - `/voice call` turns on spoken replies and the microphone together. `/voice stop` turns the microphone off.
 - `/voice` turns only spoken replies on or off, and `/voice listen` only the microphone.
 - The agent starts talking as soon as its first sentence is written. During longer work, a short line now and then says what it is doing.
+- Short tones say when it is your turn, when you were heard, when work is running, and when a question or an error needs you. **Sound cues on a call** in `/config` turns them off.
+- An agent can announce something with a tone and a short spoken line, also with voice off and over an [MCP tunnel](#mcp-tunnels): ask it to tell you out loud when a job is done. To reach a locked Android phone, hold Termux's wake lock and turn off battery optimization for it.
 - The microphone is closed while the agent talks. Press Esc to cut it short.
 - **Voice progress model** in `/config` picks the model that writes those lines, or turns them off. On TJ Coder it is `ergo-flash` unless you change it, and its tokens are part of `/usage`. On other providers there are none until you pick a model.
 - **Auto-send each dictation** in `/config` chooses whether a pause sends what you said (the default) or collects it in the input until you press Enter.

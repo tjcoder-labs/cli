@@ -547,6 +547,9 @@ func (r *interactiveMCPRegistry) release(name string, interactive bool) {
 			}
 			r.app.refreshMCPTunnelBar()
 		}
+		if name == "manage_items" {
+			r.app.refreshItemPanes()
+		}
 		if interactive {
 			r.app.mcpExecuting = false
 			r.app.busy = false

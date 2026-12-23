@@ -4,6 +4,65 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.333 — 2026-12-23
+
+**Announcements you can hear.** An agent can tell you something out loud on your device, and changes to tasks and memories no longer get lost.
+
+### Added
+
+- The announce tool plays a tone, says a short line, and plays a tone.
+  The agent can use it, and so can Claude, ChatGPT or Grok over an MCP tunnel, for example at the end of a long job. It works with voice mode off.
+
+### Changed
+
+- On a call, the tone for your turn plays before the microphone opens.
+  The recognizer used to drown it out.
+
+### Fixed
+
+- Task and memory changes made over an MCP tunnel are saved at once, and the app no longer overwrites them.
+  A deleted task stays deleted.
+- A specialist that is still running cannot be resumed a second time, and a failed resume keeps its conversation.
+
+## 0.9.332 — 2026-12-23
+
+**Resumable specialists.** A delegation can now be resumed with its context intact, so a specialist that stopped for the user can keep going instead of starting over.
+
+### Added
+
+- Delegations can be resumed with collect(id=..., resume="...") to continue the same specialist conversation.
+  Every delegation has a session id. A finished or waiting specialist can be resumed with a follow-up note or the user's answer, preserving its transcript across a TUI restart. Resuming is preferred over a fresh delegation when following up on earlier work.
+- A specialist that needs the user now suspends itself with a question the coordinator can answer or relay.
+  Specialists no longer draw their own question cards. Their ask_user questions come back to the coordinator, which answers from context or asks the user, then resumes the same thread.
+
+## 0.9.330 — 2026-12-23
+
+**Voice cues that ring true.** Voice call sound cues are hand-picked recordings, and they play in the right order so the listening tone is never swallowed by the microphone.
+
+### Changed
+
+- Voice call sound cues are now hand-picked recordings instead of synthesized tones.
+  The six cues are embedded mono WAV recordings chosen by ear, so every call sounds exactly as intended.
+- The listening cue now finishes before the microphone opens, so it is never cut off.
+  On Android the speech recognizer ducks other audio as it starts; the cue is played out first, then the microphone opens.
+
+## 0.9.329 — 2026-12-23
+
+**Sound cues for voice calls.** Short tones tell you when it is your turn, and a pause in the middle of a sentence no longer sends half of it.
+
+### Added
+
+- Voice calls play short tones: your turn, heard you, working, done, error, and a question that needs you. (`/config`)
+  Sound cues on a call in /config turns them off.
+
+### Changed
+
+- The voice has more of its ship's computer manner.
+
+### Fixed
+
+- A sentence that stops at a word like "for" or "and" waits up to four seconds for the rest, instead of being sent in two halves.
+
 ## 0.9.328 — 2026-12-23
 
 **A voice that keeps up.** Voice replies start seconds sooner, long jobs come with short spoken updates, and the voice has some character.

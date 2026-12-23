@@ -203,6 +203,7 @@ func (a *App) beginListening() {
 	a.voice.Listening = true
 	a.voice.mu.Unlock()
 	a.stopTTS()
+	a.queueCue(cueListening, false)
 	a.setVoicePlaceholder()
 	if a.config.VoiceNoAutoSubmit {
 		a.appendActivity("Listening. What you say collects in the input; press Enter to send it, /voice stop to finish")
@@ -258,7 +259,11 @@ func (a *App) captureVoiceInput() {
 	// Each pass is one thing the user says, ended by their pause. Passes repeat
 	// until /voice stop, and none runs while the agent is talking.
 	failures := 0
+	held := "" // the start of a sentence that is still missing its end
 	for a.waitUntilQuiet(ctx) {
+		if held != "" {
+			go a.endIdlePass(ctx, unfinishedWait)
+		}
 		text, err := a.capturePass(ctx)
 		if ctx.Err() != nil {
 			return
@@ -274,7 +279,7 @@ func (a *App) captureVoiceInput() {
 			continue
 		}
 		failures = 0
-		if text == "" {
+		if text == "" && held == "" {
 			sleepCtx(ctx, 200*time.Millisecond) // a pass that ends at once must not spin
 			continue
 		}
@@ -292,6 +297,14 @@ func (a *App) captureVoiceInput() {
 			})
 			continue
 		}
+		if more := text != ""; more && unfinished(text) {
+			held = strings.TrimSpace(held + " " + text)
+			draft := held
+			a.postUI(func() { a.input.SetText(draft) })
+			continue
+		}
+		text = strings.TrimSpace(held + " " + text)
+		held = ""
 		a.stopTTS()
 		a.resetVoiceTurn()
 		a.postUI(func() {
@@ -299,6 +312,26 @@ func (a *App) captureVoiceInput() {
 			a.appendActivity("Heard: " + firstLine(text))
 			a.submit()
 		})
+		a.queueCue(cueHeard, false)
+	}
+}
+
+// unfinishedWait is how long a sentence that stopped in the middle waits for
+// the user to go on before it is sent as it is.
+var unfinishedWait = 4 * time.Second
+
+// endIdlePass ends the current recognizer pass if nothing has been heard in it
+// after d.
+func (a *App) endIdlePass(ctx context.Context, d time.Duration) {
+	sleepCtx(ctx, d)
+	a.voice.mu.Lock()
+	cancel := a.voice.passCancel
+	if a.voice.userTalking || ctx.Err() != nil {
+		cancel = nil
+	}
+	a.voice.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 
@@ -338,7 +371,7 @@ func (a *App) capturePass(ctx context.Context) (string, error) {
 func (a *App) waitUntilQuiet(ctx context.Context) bool {
 	for {
 		a.voice.mu.Lock()
-		quiet := !a.voice.Speaking && time.Since(a.voice.quietAt) > echoTail
+		quiet := !a.voice.Speaking && a.voice.speech == nil && time.Since(a.voice.quietAt) > echoTail
 		a.voice.mu.Unlock()
 		if quiet || ctx.Err() != nil {
 			return ctx.Err() == nil

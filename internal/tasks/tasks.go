@@ -228,7 +228,7 @@ func (s *Store) Create(state session.State, in CreateInput) (CreateResult, error
 	if owner == "" {
 		owner = "agent"
 	}
-	now := s.clock().UTC().Format(time.RFC3339)
+	now := session.Stamp(s.clock())
 	task := Task{
 		ID:        s.ids.New(),
 		Title:     title,
@@ -277,7 +277,7 @@ func (s *Store) Update(state session.State, in UpdateInput) (UpdateResult, error
 	if id == "" {
 		return UpdateResult{}, fmt.Errorf("id is required")
 	}
-	now := s.clock().UTC().Format(time.RFC3339)
+	now := session.Stamp(s.clock())
 	tasks := append([]Task(nil), state.Tasks...)
 	for i := range tasks {
 		if tasks[i].ID != id {
@@ -353,7 +353,7 @@ func (s *Store) Resequence(state session.State, in ResequenceInput) (session.Sta
 	for i, t := range tasks {
 		byID[t.ID] = i
 	}
-	now := s.clock().UTC().Format(time.RFC3339)
+	now := session.Stamp(s.clock())
 	changes := make([]ResequenceChange, 0, len(in.IDs))
 	max := len(in.IDs)
 	seen := make(map[string]bool, len(in.IDs))
@@ -410,6 +410,7 @@ func (s *Store) Delete(state session.State, id string) (session.State, bool) {
 	}
 	if removed {
 		state.Tasks = tasks
+		state.DeletedTasks = session.MarkDeleted(state.DeletedTasks, id)
 	}
 	return state, removed
 }
@@ -436,7 +437,7 @@ func (s *Store) ToggleDone(state session.State, id string) (session.State, Task,
 			continue
 		}
 		current := Status(tasks[i].Status)
-		now := s.clock().UTC().Format(time.RFC3339)
+		now := session.Stamp(s.clock())
 		tasks[i].UpdatedAt = now
 		if current == StatusDone {
 			// Un-check: restore the previously recorded open status
@@ -479,6 +480,7 @@ func (s *Store) Clear(state session.State, statuses ...string) session.State {
 	kept := make([]Task, 0, len(state.Tasks))
 	for _, t := range state.Tasks {
 		if _, drop := keep[Status(t.Status)]; drop {
+			state.DeletedTasks = session.MarkDeleted(state.DeletedTasks, t.ID)
 			continue
 		}
 		kept = append(kept, t)

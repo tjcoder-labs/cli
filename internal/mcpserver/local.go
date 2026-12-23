@@ -25,7 +25,7 @@ func NewLocalServer(abs, key, version string) (*Server, error) {
 	track.Register(tracking.NewTaskTracker())
 	track.Register(tracking.NewMemoryTracker())
 	track.Register(tracking.NewReminderTracker(abs))
-	registry.RegisterTool(tools.ManageItemsBridge{Impl: tools.NewManageItems(track, &state)})
+	registry.RegisterTool(tools.ManageItemsBridge{Impl: tools.NewManageItems(track, &state).WithSessionPath(session.Path(abs))})
 	// Concurrent tools and promoted jobs' completion goroutines touch
 	// state.BackgroundJobs and state.History under jobMu, so the snapshot
 	// is taken under it too. No caller holds jobMu while persisting.
@@ -33,7 +33,10 @@ func NewLocalServer(abs, key, version string) (*Server, error) {
 	persist := func() error {
 		jobMu.Lock()
 		defer jobMu.Unlock()
-		return session.Save(abs, state)
+		// Merge tracked slices (tasks, memories, articles, jobs) by id with the
+		// on-disk copy instead of writing the whole document, so a tools-only
+		// connector never clobbers a running TUI's conversation or its edits.
+		return session.MergeItemsSave(session.Path(abs), state)
 	}
 	env := tools.ExecEnv{WorkspaceRoot: abs, Provider: provider, SessionState: &state, PersistSession: persist, Workspaces: workspace.NewSet(abs), BackgroundJobMu: jobMu}
 	server := &Server{Registry: registry, Env: env, Version: version}

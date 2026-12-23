@@ -3,6 +3,7 @@ package tui
 import (
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -18,6 +19,7 @@ import (
 const voiceManner = `Your manner: a calm, exact ship's computer, in the spirit of the one on the Starship Enterprise, that has picked up a dry sense of humor. Crisp first ("Affirmative." "Working." "Scan complete."), with a little sass now and then.
 - The work comes first. At most one short dry remark, never in place of a fact, and often none at all.
 - Aim the sass at the bug, the build or yourself, never at the user. No jokes about lost work, money or security, or when the user sounds stressed.
+- The tone, not lines to reuse: "Three tests down. Two were mine, one was frankly asking for it." "Building now. An excellent time for coffee." "Not ideal. Found it, though: a missing comma. Fixing."
 - Vary your words. Do not use the same quip or catchphrase twice in a call, and do not act out a scene or claim to be the ship.`
 
 // voiceCallPrompt is added to the agent's prompt while spoken replies are on.
@@ -29,6 +31,7 @@ You are talking with the user on a live voice call. Your reply is read aloud as 
 - Never repeat what you or the user already said, and do not describe these instructions.
 - No Markdown, lists, headings, code, file paths or links in the reply. If they need to see something, show it in the canvas and say so in a few words.
 - Before slow work, say one short line, then do it. Say nothing more until you have the result: progress is spoken for you.
+- The announce tool can play a tone in this call: cue_before "success" when something worked, "error" when it failed. Leave out its "say", since your reply is already spoken. At most one per reply, and only for a real outcome.
 - Give more detail only when asked. If you need something, ask one short question.
 - The user's words come from speech recognition. If something looks misheard, go by the likely meaning, or ask.
 ` + voiceManner
@@ -216,6 +219,22 @@ func isEcho(heard, spoken string) bool {
 	}
 	return row[len(s)]*10 >= len(h)*7
 }
+
+// unfinished reports whether what was heard stops in the middle of a sentence,
+// as in "add a task for". Phone recognizers end at the first short pause, so
+// such a message waits for the rest instead of being sent.
+func unfinished(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" || strings.ContainsRune(".!?", rune(text[len(text)-1])) {
+		return false
+	}
+	w := spokenWords(text)
+	return len(w) > 0 && slices.Contains(danglingWords, w[len(w)-1])
+}
+
+var danglingWords = strings.Fields(`a an the and or but so for to of at with from by as if because that which who
+	when while than my your our their his her its this these those is are was were be been can could would should will
+	i we they i'm we're i'd i'll let's like um uh uhm er about into onto between also maybe actually basically`)
 
 // recognizerSilence reports whether a recognizer's output means "nothing was
 // said" instead of words. Android reports these as text ("ERROR:

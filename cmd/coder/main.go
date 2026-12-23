@@ -683,9 +683,9 @@ func fatal(format string, args ...any) {
 // file or the workspace default, matching how cmdAsk loaded it.
 func saveSessionState(opts askOptions, state session.State) error {
 	if opts.SessionPath != "" {
-		return session.SaveFile(opts.SessionPath, state)
+		return session.SaveMerged(opts.SessionPath, &state)
 	}
-	return session.Save(opts.WorkspaceRoot, state)
+	return session.SaveMerged(session.Path(opts.WorkspaceRoot), &state)
 }
 
 // syncHeadlessTranscript mirrors the saved session to the signed-in

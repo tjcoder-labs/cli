@@ -40,6 +40,10 @@ type VoiceState struct {
 	turn         *voiceTurn
 	workingAt    time.Time
 
+	// lastWorkCue stamps when the working cue last sounded, so it stays
+	// infrequent during long tool work.
+	lastWorkCue time.Time
+
 	// speech stops the speaker; speechID tells a stopped one that another has
 	// taken over.
 	speech   context.CancelFunc
@@ -47,6 +51,10 @@ type VoiceState struct {
 	// lastSpoken and quietAt feed the echo and repeat checks.
 	lastSpoken string
 	quietAt    time.Time
+	// talkedAt is when words, not a tone, were last said.
+	talkedAt time.Time
+	// announced limits the announce tool.
+	announced announceLog
 
 	// listenCancel ends listening. passCancel ends one recognizer pass, so
 	// the microphone closes while the agent talks.
@@ -154,7 +162,7 @@ func (a *App) onCommentary(text string) {
 // mayOpen reports whether one lone sentence may be said now. The caller holds
 // mu.
 func (v *VoiceState) mayOpen() bool {
-	return !v.beatSaid || !v.Speaking && len(v.queue) == 0 && time.Since(v.quietAt) > beatGap
+	return !v.beatSaid || !v.Speaking && len(v.queue) == 0 && time.Since(v.talkedAt) > beatGap
 }
 
 // onVoiceTool runs when the model calls a tool. A short line before it ("Let
@@ -223,6 +231,15 @@ func (a *App) flushVoiceSpeech() {
 		a.say(false, lines...)
 	}
 	a.resetVoiceTurn()
+	// With nothing to say, the tone is the only sign that the turn is over.
+	// Otherwise it follows the last sentence.
+	a.voice.mu.Lock()
+	cue := a.yourTurnCue()
+	silent := a.voice.speech == nil
+	a.voice.mu.Unlock()
+	if silent && cue != "" {
+		a.queueCue(cue, false)
+	}
 }
 
 // nativeSpeechScript speaks one utterance, or lists installed voices when

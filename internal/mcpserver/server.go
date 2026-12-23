@@ -59,7 +59,7 @@ var concurrentTools = map[string]bool{
 	"git_status": true, "git_log": true, "highlight_code": true,
 	"inspect_project": true, "fetch": true, "background_job": true,
 	"run_command": true, "run_test": true, "interaction_log": true,
-	"list_available_models": true,
+	"list_available_models": true, "announce": true,
 }
 
 // persistAsync saves session state on its own goroutine once no tool call
