@@ -65,7 +65,7 @@ reason. The numbered sections further down go deeper on single features.
 | 11. Bring in help | Have the code reviewer check the program while you list the models available. Collect the review and fix one real finding. | `delegate`, `list_available_models`, `collect`, `edit_file` |
 | 12. Change gears | Switch model for one short answer, then switch back. | `manage_model` |
 | 13. Connected services | Only if set up: list phones over `adb`, list recent emails, list Cloudflare zones. Read-only. | `adb_shell`, `resend`, `cloudflare` |
-| 14. Wrap up | Open the release notes, sum up what was built in three lines, and ask what to do next. Offer to delete `demo-tour/`. | `invoke_cli_command`, `ask_user` |
+| 14. Wrap up | Open the release notes (`/whatsnew`), sum up what was built in three lines, and ask what to do next. Offer to delete `demo-tour/`. | `invoke_cli_command`, `ask_user` |
 
 **Short version (about three minutes):** steps 1, 2, 3, 5, 6 and 14. This is the
 one to record.

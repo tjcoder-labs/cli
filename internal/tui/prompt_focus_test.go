@@ -217,3 +217,19 @@ func TestPromptFocus_CtrlUReachesCardTextEntry(t *testing.T) {
 		t.Fatalf("Other = %q, want %q", r.ans.Other, "xy")
 	}
 }
+
+// A pane the agent opened must not hide the question it asks next: the
+// pane closes and the card takes focus.
+func TestPromptFocus_AgentPaneClosesForCard(t *testing.T) {
+	noArmDelay(t)
+	a, _ := startSimApp(t)
+	if err := a.InvokeCLICommand("config"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, "pane open", func() bool { return a.leftPane != nil && a.leftPaneByAgent })
+	ctx, cancel := context.WithCancel(context.Background())
+	res := mountCard(t, a, ctx, authReq())
+	waitFor(t, a, "card focused", func() bool { return a.leftPane == nil && cardFocused(a) })
+	cancel()
+	<-res
+}

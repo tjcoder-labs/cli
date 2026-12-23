@@ -53,6 +53,10 @@
             "commands": [
               "/watch"
             ]
+          },
+          {
+            "text": "A question or sudo approval no longer waits unseen behind an open pane.",
+            "details": "If the agent opened the pane, it closes to show the card. If you opened it, the pane says an answer is needed."
           }
         ],
         "changed": [

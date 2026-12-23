@@ -40,6 +40,8 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
   Without ripgrep on the host, the search skipped every folder and reported no matches.
 - Stopping a repeating /watch keeps its last output on screen. (`/watch`)
   Stopping in the middle of a run used to clear the canvas.
+- A question or sudo approval no longer waits unseen behind an open pane.
+  If the agent opened the pane, it closes to show the card. If you opened it, the pane says an answer is needed.
 
 ## 0.9.311 — 2026-12-22
 

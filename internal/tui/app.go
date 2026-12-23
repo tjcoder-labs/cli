@@ -426,12 +426,17 @@ type App struct {
 	// /environment, /agent, /model, /tools, form editors, etc.) render
 	// in-place in the left column instead of as a floating window, so
 	// the right column (cognition/activity) stays visible alongside.
-	leftPane   tview.Primitive
-	input      *tview.InputField
-	contextBar *tview.TextView
-	footer     *tview.TextView
-	statusBar  *tview.TextView
-	pages      *tview.Pages
+	leftPane tview.Primitive
+	// leftPaneByAgent marks a pane the agent opened, not the user, so a
+	// question or approval card may close it. leftPaneWaiting shows or
+	// clears "waiting for your answer" in a pane the user opened.
+	leftPaneByAgent bool
+	leftPaneWaiting func(waiting bool)
+	input           *tview.InputField
+	contextBar      *tview.TextView
+	footer          *tview.TextView
+	statusBar       *tview.TextView
+	pages           *tview.Pages
 
 	// Inline input-hint palette state. The line beneath the input
 	// (contextBar) alternates between session meta (cwd/context/refs)
@@ -5690,7 +5695,6 @@ func (a *App) showModal(title string, primitive tview.Primitive) {
 	label.SetBackgroundColor(bg)
 	// No leading space: the label's own left padding (2) already lines the
 	// heading up with the list and form content below it.
-	label.SetText(fmt.Sprintf("[%s]%s[-]", a.palette.HexPurple, strings.ToUpper(title)))
 	label.SetBorderPadding(1, 0, 2, 2)
 
 	inner := tview.NewFlex().SetDirection(tview.FlexRow).
@@ -5726,6 +5730,15 @@ func (a *App) showModal(title string, primitive tview.Primitive) {
 	a.aboutMode = false
 	a.fullscreen = false
 	a.leftPane = panel
+	a.leftPaneByAgent = a.slashFromAgent
+	a.leftPaneWaiting = func(waiting bool) {
+		text := fmt.Sprintf("[%s]%s[-]", a.palette.HexPurple, strings.ToUpper(title))
+		if waiting {
+			text += fmt.Sprintf("  [%s::b]● waiting for your answer · Esc[-:-:-]", a.palette.HexLavender)
+		}
+		label.SetText(text)
+	}
+	a.leftPaneWaiting(a.livePrompt != nil)
 	a.rebuildLayout()
 	a.tv.SetFocus(primitive)
 }
@@ -5734,7 +5747,7 @@ func (a *App) showModal(title string, primitive tview.Primitive) {
 // column, returning focus to the question card when one is mounted,
 // otherwise to the input field.
 func (a *App) closeModal() {
-	a.leftPane = nil
+	a.leftPane, a.leftPaneByAgent, a.leftPaneWaiting = nil, false, nil
 	a.rebuildLayout()
 	a.restoreDefaultFocus()
 }

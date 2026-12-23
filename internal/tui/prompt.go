@@ -691,6 +691,13 @@ func (a *App) runPrompt(ctx context.Context, st *promptState) (tools.PromptAnswe
 		// Take focus only when the card is on screen. With a modal,
 		// fullscreen or /about up, the card waits; closing those
 		// routes focus here through restoreDefaultFocus.
+		if a.leftPane != nil && a.leftPaneByAgent {
+			// The agent opened this pane, then asked something: show the
+			// card, or it waits unseen behind the pane.
+			a.closeModal()
+		} else if a.leftPaneWaiting != nil {
+			a.leftPaneWaiting(true)
+		}
 		if a.liveCardView() != nil {
 			a.tv.SetFocus(view)
 		}
@@ -772,6 +779,9 @@ func (a *App) dropLiveCard(view *promptView) {
 	a.livePrompt = nil
 	if n := len(kept); n > 0 {
 		a.livePrompt = kept[n-1]
+	}
+	if a.leftPaneWaiting != nil {
+		a.leftPaneWaiting(a.livePrompt != nil)
 	}
 }
 
