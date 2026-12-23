@@ -46,6 +46,8 @@ type Settings struct {
 	// the background (npm and release-binary installs only); nil means
 	// "never chosen" (on). CODER_AUTO_UPDATE=0 forces it off.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// CLISource is the CLI checkout last given to `/reinvoke build PATH`.
+	CLISource string `json:"cli_source,omitempty"`
 }
 
 var mu sync.Mutex

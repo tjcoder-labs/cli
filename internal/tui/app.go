@@ -260,7 +260,7 @@ var slashCommands = []slashCommand{
 	{"btw", "Alias for /ask: /btw @name <message>"},
 	{"providers", "Manage model providers"},
 	{"update", "Check for and install an update"},
-	{"reinvoke", "Rebuild, install and relaunch coder from source"},
+	{"reinvoke", "Relaunch coder, no build; /reinvoke build [path] builds from source first"},
 	{"telemetry", "Anonymous usage stats: on, off, or status"},
 }
 
@@ -2539,7 +2539,7 @@ func (a *App) showHelp() {
 		"  /agent                switch agent          /agentinfo  view the prompt\n" +
 		"  /model                choose a model        /tools      toggle tools\n" +
 		"  /clear                clear the session     /compact    free context\n" +
-		"  /reinvoke             rebuild + install + relaunch from source\n" +
+		"  /reinvoke             relaunch, no build    /reinvoke build [path]  build from source, then relaunch\n" +
 		"  /scroll up|down [n]   scroll the transcript /quit       quit\n" +
 		"\n" +
 		"Work\n" +
