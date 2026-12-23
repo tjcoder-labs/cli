@@ -172,7 +172,8 @@ func (s *Session) loop(ctx context.Context, first chan<- error) {
 		}
 		code, err := s.runOnce(ctx, run, target, first)
 		first = nil
-		if s.opts.Interval > 0 && (err == nil || code >= 0) {
+		// A run cut short by Stop (code -1) must not wipe the last full output.
+		if s.opts.Interval > 0 && (code >= 0 || len(s.buf.Lines()) == 0) {
 			s.buf.Replace(target)
 		}
 		s.mu.Lock()

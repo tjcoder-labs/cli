@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -171,7 +172,11 @@ esac
 echo "unexpected sudo $*" >&2; exit 2
 `
 	os.WriteFile(filepath.Join(dir, "sudo"), []byte(sudo), 0o755)
-	os.WriteFile(filepath.Join(dir, "bash"), []byte("#!/bin/sh\nexec /usr/bin/bash --noprofile --norc \"$@\"\n"), 0o755)
+	bash, err := exec.LookPath("bash") // /bin/bash on macOS
+	if err != nil {
+		t.Skip("bash not installed")
+	}
+	os.WriteFile(filepath.Join(dir, "bash"), []byte("#!/bin/sh\nexec "+bash+" --noprofile --norc \"$@\"\n"), 0o755)
 	return dir
 }
 

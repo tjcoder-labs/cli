@@ -149,7 +149,9 @@ type Runner struct {
 	OnAsyncReady func()
 }
 
-const defaultMaxToolSteps = 8
+// defaultMaxToolSteps matches the TUI's default (tui.DefaultConfig). It is high
+// enough that ordinary work finishes without stopping to ask for more.
+const defaultMaxToolSteps = 40
 
 // asyncToolResult is the final result of a promoted tool call.
 type asyncToolResult struct {
@@ -439,6 +441,7 @@ func (r *Runner) Run(ctx context.Context, history []client.Message, prompt strin
 }
 
 func (r *Runner) run(ctx context.Context, history []client.Message, prompt string, agentCfg agent.Config, model string, enabledTools []string, onEvent func(Event)) ([]client.Message, error) {
+	onEvent = separateCommentary(onEvent)
 	if r.MaxSteps <= 0 {
 		r.MaxSteps = defaultMaxToolSteps
 	}

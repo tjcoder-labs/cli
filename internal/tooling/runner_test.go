@@ -335,9 +335,18 @@ func TestRunner_CheckpointResponseStripsLeakedToolCalls(t *testing.T) {
 // subsequent (post-steering) calls can be scripted as usual.
 type cancellingProvider struct {
 	scripted *scriptedProvider
+	onStart  func() // runs once the first call is in flight
+	calls    int
 }
 
 func (p *cancellingProvider) Chat(ctx context.Context, req client.ChatRequest, onEvent func(client.StreamEvent) error) (client.Message, error) {
+	p.calls++
+	if p.calls > 1 {
+		return p.scripted.Chat(ctx, req, onEvent)
+	}
+	if p.onStart != nil {
+		p.onStart()
+	}
 	// Honor ctx cancellation the same way the real provider
 	// does: wait for the request to be aborted (e.g. by the
 	// runner's steering watcher) and surface the error. This
@@ -454,11 +463,11 @@ func TestRunner_SteeringBetweenStepsAppendsToHistory(t *testing.T) {
 // This is the regression-guard for T18.
 func TestRunner_SteeringMidStreamCancelsTurn(t *testing.T) {
 	steer := make(chan string, 1)
-	// Pre-buffer the steering message so the in-flight watcher
-	// fires immediately on the first call.
-	steer <- "pivot: focus on the failing test"
 
 	provider := &cancellingProvider{
+		// Steer only once the call is in flight: a message queued earlier
+		// is picked up between steps and never reaches the watcher.
+		onStart: func() { steer <- "pivot: focus on the failing test" },
 		scripted: &scriptedProvider{
 			responses: []client.Message{
 				// Post-steering clean reply.

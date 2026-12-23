@@ -179,7 +179,9 @@ func localSearch(root, glob string, re *regexp.Regexp, add func(searchHit) bool)
 func remoteSearch(ctx context.Context, ws *workspace.Workspace, root, pattern, glob string, re *regexp.Regexp, add func(searchHit) bool) error {
 	q := workspace.Quote
 	rg := "rg -n --no-heading --color=never --no-messages -g '!node_modules' -e " + q(pattern)
-	grep := "grep -rnIE --exclude-dir=.git --exclude-dir=node_modules --exclude-dir='.?*' -e " + q(pattern)
+	// '.[!./]*' skips hidden folders. '.?*' also matches "./src", which BSD
+	// grep (macOS) tests against, and so skipped every folder there.
+	grep := "grep -rnIE --exclude-dir=.git --exclude-dir=node_modules --exclude-dir='.[!./]*' -e " + q(pattern)
 	if glob != "" {
 		rg += " -g " + q(glob)
 		grep += " --include=" + q(filepath.Base(glob))

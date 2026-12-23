@@ -101,7 +101,7 @@ type MCPServerConfig = mcp.ServerConfig
 // config file exists yet.
 func DefaultConfig() AppConfig {
 	return AppConfig{
-		ToolMax: 8,
+		ToolMax: 40,
 	}
 }
 

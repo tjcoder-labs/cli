@@ -38,6 +38,21 @@
           {
             "text": "Pausing while dictating no longer resets or repeats the last words.",
             "details": "Each fragment is added to what came before, and overlapping words are trimmed."
+          },
+          {
+            "text": "Messages the agent writes between tool calls no longer run together.",
+            "details": "The first message after a tool call now starts a new paragraph, in the app, in headless output and in spoken replies."
+          },
+          {
+            "text": "Code search works again on Mac hosts in SSH workspaces.",
+            "details": "Without ripgrep on the host, the search skipped every folder and reported no matches."
+          },
+          {
+            "text": "Stopping a repeating /watch keeps its last output on screen.",
+            "details": "Stopping in the middle of a run used to clear the canvas.",
+            "commands": [
+              "/watch"
+            ]
           }
         ],
         "changed": [
@@ -46,6 +61,13 @@
             "details": "Before, it stopped after five releases. /whatsnew opens the same history at any time.",
             "commands": [
               "/whatsnew"
+            ]
+          },
+          {
+            "text": "The agent now makes up to 40 tool calls in a turn before asking to continue, up from 8.",
+            "details": "Projects that already have a saved config keep their own limit. Change it with Tool steps per turn in /config.",
+            "commands": [
+              "/config"
             ]
           }
         ]

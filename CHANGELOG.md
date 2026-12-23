@@ -23,6 +23,8 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 
 - What's New now shows every earlier release below the new ones, newest first with dates, and scrolls all the way back. (`/whatsnew`)
   Before, it stopped after five releases. /whatsnew opens the same history at any time.
+- The agent now makes up to 40 tool calls in a turn before asking to continue, up from 8. (`/config`)
+  Projects that already have a saved config keep their own limit. Change it with Tool steps per turn in /config.
 
 ### Fixed
 
@@ -32,6 +34,12 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
   They are stripped before the text reaches the TTS engine.
 - Pausing while dictating no longer resets or repeats the last words.
   Each fragment is added to what came before, and overlapping words are trimmed.
+- Messages the agent writes between tool calls no longer run together.
+  The first message after a tool call now starts a new paragraph, in the app, in headless output and in spoken replies.
+- Code search works again on Mac hosts in SSH workspaces.
+  Without ripgrep on the host, the search skipped every folder and reported no matches.
+- Stopping a repeating /watch keeps its last output on screen. (`/watch`)
+  Stopping in the middle of a run used to clear the canvas.
 
 ## 0.9.311 — 2026-12-22
 

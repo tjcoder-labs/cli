@@ -213,17 +213,21 @@ func TestPromptPasteTerminal_RawKeystrokesFreeText(t *testing.T) {
 func TestPromptPasteTerminal_RawBurstInsideGuardDroppedWhole(t *testing.T) {
 	withBurstDetection(t)
 	old := promptArmDelay
-	promptArmDelay = 40 * time.Millisecond
+	promptArmDelay = 100 * time.Millisecond
 	t.Cleanup(func() { promptArmDelay = old })
+	// A busy machine can stretch a 2 ms sleep past the real 8 ms gap and
+	// split the burst, so the gap is wider while the burst is typed.
+	burstGap = 80 * time.Millisecond
 	a, sim := startPasteSimApp(t)
 	out := askSecretAsync(a)
 	waitFor(t, a, "card focused", func() bool { return cardFocused(a) })
-	// ~120 keys 1 ms apart: the burst outlasts the 40 ms guard.
+	// 120 keys at least 2 ms apart: the burst outlasts the 100 ms guard.
 	for _, r := range tokenOf(120) {
 		simPost(sim, tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
-		time.Sleep(time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(120 * time.Millisecond)
+	onLoop(t, a, func() { burstGap = 8 * time.Millisecond })
 	var n int
 	var shown string
 	onLoop(t, a, func() { n, shown = len(a.livePrompt.view.st.buf), a.livePrompt.view.GetText(true) })
