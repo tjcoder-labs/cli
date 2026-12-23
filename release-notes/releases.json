@@ -4,7 +4,7 @@
   "releases": [
     {
       "version": "0.9.325",
-      "date": "2026-12-22",
+      "date": "2026-12-23",
       "title": "Voice works on Termux, and sounds natural",
       "summary": "/voice listen now transcribes speech on Android through Termux, spoken replies use the Android voice instead of espeak, you can talk over a reply to stop it, and the voice no longer echoes itself or reads out markdown.",
       "changes": {

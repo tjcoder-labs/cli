@@ -4,7 +4,7 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
-## 0.9.325 — 2026-12-22
+## 0.9.325 — 2026-12-23
 
 **Voice works on Termux, and sounds natural.** /voice listen now transcribes speech on Android through Termux, spoken replies use the Android voice instead of espeak, you can talk over a reply to stop it, and the voice no longer echoes itself or reads out markdown.
 
