@@ -1,10 +1,24 @@
-# @tjcoder/cli
+# TJ Coder CLI
 
-> Terminal-first AI coding assistant by TJ Coder / AI Labs.
+> An open source AI agent for your terminal, and a private MCP tunnel that lets Claude, ChatGPT, Grok and Codex work on your machine.
+
+[Quick start](https://tjcoder.com/docs/quick-start) · [Docs](https://tjcoder.com/docs) · [Connect your AI app](https://tjcoder.com/connect) · [Source](https://github.com/tjcoder-labs/cli)
+
+## Connect your AI app
+
+In the folder you want it to work in:
+
+```bash
+npx @tjcoder/cli mcp tunnel --save
+```
+
+It signs you in if needed and prints a private link. Add that link to Claude, ChatGPT, Grok or Codex as a custom connector ([guides](https://tjcoder.com/docs)). `--save` keeps the same link after sleep and restarts. Treat the link like a password: anyone who has it can run tools on your machine. `sudo` always waits for your approval.
+
+## The terminal agent
 
 `coder` is a Go TUI that pairs a conversational AI agent with real
 developer tools, streams the model's reasoning live in a "cognition"
-pane, and ships 7 specialized agents plus 31 tools. It defaults to the
+pane, and ships 7 specialized agents plus 34 tools. It defaults to the
 TJ Coder ergo gateway (provider `tjcoder`; sign in via `/providers` or
 `/login`) and its three experimental TJ Coder models. It can instead use
 local Ollama models (`--provider ollama`, so your code never leaves your
@@ -26,31 +40,32 @@ coder --version
 
 ### Prerequisites
 
-`coder` itself is a self-contained Go binary — the only requirement is
+`coder` itself is a self-contained Go binary. The only requirement is
 `node >= 18` (to run the postinstall downloader). To actually use the
 TUI you'll also need one LLM provider:
 
-- **TJ Coder gateway (default)** — run `coder`, then sign in via
+- **TJ Coder gateway (default)**: run `coder`, then sign in via
   `/providers` → `tjcoder` → Login (or `/login`). Nothing else to install.
-- **Local Ollama (optional)** — an [Ollama](https://ollama.com) server
+- **Local Ollama (optional)**: an [Ollama](https://ollama.com) server
   (default: `http://localhost:11434`) with at least one model pulled
   (`ollama pull gemma4:cloud` or similar), used with `--provider ollama`.
 
 Want local Ollama too? The shell installer can set it up in one go:
 
 ```bash
-INSTALL_OLLAMA=1 curl -fsSL https://raw.githubusercontent.com/tjcoder-labs/cli/main/install.sh | bash
+curl -fsSL https://tjcoder.com/install.sh | INSTALL_OLLAMA=1 bash
 ```
 
 ## Features
 
-- **Live cognition pane** — watch the model reason in real time
-- **7 specialized agents** — software engineer, terminal specialist, code reviewer, Android assistant, cloud expert, social researcher, storyteller
-- **31 tools** — filesystem, shell, Git, browser automation (CDP), Cloudflare DNS, email, and more
-- **Multi-line paste** — paste code blocks or documents; they're kept as one message
-- **Headless mode** — script it with `coder -p "…"` for CI and automation
-- **Session persistence** — conversation history, tasks, and memories survive across runs
-- **Provider priority** — defaults to the TJ Coder gateway (`tjcoder`), then local Ollama, then Ollama Cloud; use `--provider ollama` to keep everything on your machine
+- **Live cognition pane**: watch the model reason in real time
+- **7 specialized agents**: software engineer, terminal specialist, code reviewer, Android assistant, cloud expert, social researcher, storyteller
+- **34 tools**: filesystem, shell, Git, browser automation (CDP), Cloudflare DNS, email, and more
+- **Multi-line paste**: paste code blocks or documents; they're kept as one message
+- **Voice**: spoken replies and dictation on macOS and on Android with Termux (`/voice`, `/voice listen`)
+- **Headless mode**: script it with `coder -p "…"` for CI and automation
+- **Session persistence**: conversation history, tasks, and memories survive across runs
+- **Provider priority**: defaults to the TJ Coder gateway (`tjcoder`), then local Ollama, then Ollama Cloud; use `--provider ollama` to keep everything on your machine
 
 ## TJ Coder models (experimental)
 
@@ -155,9 +170,9 @@ you pinned doesn't exist. Try a different version, or fall back to the
 Go-based installer:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tjcoder-labs/cli/main/install.sh | bash
+curl -fsSL https://tjcoder.com/install.sh | bash
 ```
 
 ## License
 
-MIT — see the [LICENSE](./LICENSE) file. Built by [TJ Coder / AI Labs](https://github.com/tjcoder-labs).
+MIT. See the [LICENSE](./LICENSE) file. Built by [TJ Coder / AI Labs](https://github.com/tjcoder-labs).

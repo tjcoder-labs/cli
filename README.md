@@ -1,9 +1,11 @@
 
-# @tjcoder/cli
+# TJ Coder CLI
 
-## **Open source, interactive command line agent harness built and maintained by TJ Coder AI Labs.**
+**An open source AI agent for your terminal, and a private MCP tunnel that lets Claude, ChatGPT, Grok and Codex work on your machine.**
 
-A fast, keyboard-driven TUI that pairs a conversational agent with real developer tools: filesystem operations, shell execution, Git, task tracking, and a live "cognition" view of the model's reasoning. Runs against the TJ Coder (ergo) gateway by default, with three experimental TJ Coder models, or local Ollama models and other cloud providers.
+[Quick start](https://tjcoder.com/docs/quick-start) · [Docs](https://tjcoder.com/docs) · [Connect your AI app](https://tjcoder.com/connect) · [Tools](https://tjcoder.com/docs/tools) · [Release notes](./CHANGELOG.md)
+
+Built and maintained by TJ Coder AI Labs. The TUI pairs a conversational agent with real developer tools: files, shell, Git, a browser, task tracking, and a live view of the model's reasoning. It runs on the TJ Coder gateway by default, or on local Ollama models and other cloud providers.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-6E56CF.svg)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8.svg)](https://go.dev)
@@ -11,25 +13,27 @@ A fast, keyboard-driven TUI that pairs a conversational agent with real develope
 [![Built by TJ Coder / AI Labs](https://img.shields.io/badge/by-TJ%20Coder%20%2F%20AI%20Labs-6E56CF.svg)](https://github.com/tjcoder-labs)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-tjcoder-0A66C2.svg)](https://www.linkedin.com/in/tjcoder)
 
-[![▶ Coder CLI demo — watch it in action](./demo/demo-poster.png)](./demo/coder-cli-demo.mp4)
+[![TJ Coder CLI running its own demo. Watch it on tjcoder.com](./demo/demo-tour.png)](https://tjcoder.com/cli)
 
 ---
 
 ## Highlights
 
-- **Conversational coding agent** — understands your repo, edits files, runs commands, and iterates toward a working solution.
-- **Adaptive TUI** — Conversation, Cognition (live reasoning), and Activity panes, with in-pane editors and a fullscreen mode for the transcript.
-- **Interactive *and* headless** — drive it as a full TUI, or script it non-interactively with `coder -p "…"` (great for pipelines and CI).
-- **Specialized agents** — swap between purpose-built agents (software engineer, terminal specialist, code reviewer, Android assistant, cloud expert, social researcher, storyteller).
-- **Browser bridge** — drive real Chrome over CDP: navigate, click, type, screenshot, manage cookies and tabs across multiple isolated profiles. Lifecycle tools (`start_chrome` / `stop_chrome` / `chrome_status`) let agents spin up and clean up per-port browser sessions.
-- **Social research mode** — the `social-researcher` agent combines `browser_bridge` with a persistent interaction ledger and scoped note store to research and search the web using Google Chrome in debug mode.
-- **Multi-line paste** — paste entire code blocks or documents into the input field; they're kept as one message, not split at each newline.
-- **Markdown table rendering** — GFM pipe tables in model output are rendered as box-drawn tables in the transcript, cognition, and recap panes.
-- **Editable context injection** — a `{{token}}` environment template lets you control exactly what runtime context the model sees.
-- **Robust tool invocation** — native tool-calls plus a fenced-JSON fallback parser, so even smaller local models can use tools reliably.
-- **Session persistence** — conversation history, tasks, and project context survive across runs, per workspace.
-- **Multi-provider** — the TJ Coder gateway (`tjcoder`, default; sign in via `/providers` or `/login`), Ollama (local), Ollama Cloud, and Google Gemini out of the box.
-- **TJ Coder models (experimental)** — `ergo-flash`, `ergo-pro` and `ergo-genius`, experimental fine-tuned models served by the TJ Coder gateway. See [TJ Coder models](#tj-coder-models-experimental).
+- **MCP tunnels:** one command gives Claude, ChatGPT, Grok or Codex a private link to your machine. See [MCP tunnels](#mcp-tunnels).
+- **Conversational coding agent:** understands your repo, edits files, runs commands, and iterates toward a working solution.
+- **Adaptive TUI:** Conversation, Cognition (live reasoning), and Activity panes, with in-pane editors and a fullscreen mode for the transcript.
+- **Interactive *and* headless:** drive it as a full TUI, or script it non-interactively with `coder -p "…"` (great for pipelines and CI).
+- **Specialized agents:** swap between purpose-built agents (software engineer, terminal specialist, code reviewer, Android assistant, cloud expert, social researcher, storyteller).
+- **Voice:** talk to the agent and hear its replies, on macOS and on Android with Termux. See [Voice](#voice).
+- **Browser bridge:** drive real Chrome over CDP: navigate, click, type, screenshot, manage cookies and tabs across multiple isolated profiles. Lifecycle tools (`start_chrome` / `stop_chrome` / `chrome_status`) let agents spin up and clean up per-port browser sessions.
+- **Social research mode:** the `social-researcher` agent combines `browser_bridge` with a persistent interaction ledger and scoped note store to research and search the web using Google Chrome in debug mode.
+- **Multi-line paste:** paste entire code blocks or documents into the input field; they're kept as one message, not split at each newline.
+- **Markdown table rendering:** GFM pipe tables in model output are rendered as box-drawn tables in the transcript, cognition, and recap panes.
+- **Editable context injection:** a `{{token}}` environment template lets you control exactly what runtime context the model sees.
+- **Robust tool invocation:** native tool-calls plus a fenced-JSON fallback parser, so even smaller local models can use tools reliably.
+- **Session persistence:** conversation history, tasks, and project context survive across runs, per workspace.
+- **Multi-provider:** the TJ Coder gateway (`tjcoder`, default; sign in via `/providers` or `/login`), Ollama (local), Ollama Cloud, and Google Gemini out of the box.
+- **TJ Coder models (experimental):** `ergo-flash`, `ergo-pro` and `ergo-genius`, experimental fine-tuned models served by the TJ Coder gateway. See [TJ Coder models](#tj-coder-models-experimental).
 
 ## Installation
 
@@ -39,28 +43,33 @@ A fast, keyboard-driven TUI that pairs a conversational agent with real develope
 npm install -g @tjcoder/cli
 ```
 
-The `postinstall` hook downloads the right prebuilt binary for your platform — no Go toolchain required. After install, `coder` is on your `PATH`.
+The `postinstall` hook downloads the right prebuilt binary for your platform, so no Go toolchain is needed. After install, `coder` is on your `PATH`.
 
-### One-line install (macOS + Linux)
+### Homebrew (macOS)
 
 ```bash
-# macOS (Homebrew)
 brew install tjcoder-labs/tap/coder
-
-# Linux (or macOS without Homebrew) — pipe into zsh/bash
-curl -fsSL https://raw.githubusercontent.com/tjcoder-labs/cli/main/install.sh | zsh
 ```
 
-The one-line `curl | zsh` installer detects your OS/arch, downloads a prebuilt binary when available (falling back to a source build if `go` is present), and installs `coder` to `~/.local/bin`. It also checks for Ollama and offers to install it with a default model. Override with `INSTALL_DIR=/usr/local`, pin a release with `VERSION=…`, or auto-install Ollama with `INSTALL_OLLAMA=1`. `bash` works in place of `zsh` on any POSIX shell.
+### One-line install (Linux, macOS, Termux)
 
-### Install with Ollama
+No Node needed:
 
 ```bash
-# Install Coder CLI + Ollama + pull a default model in one go
-INSTALL_OLLAMA=1 curl -fsSL https://raw.githubusercontent.com/tjcoder-labs/cli/main/install.sh | zsh
+curl -fsSL https://tjcoder.com/install.sh | bash
+```
 
-# Specify a different model
-OLLAMA_MODEL=minimax-m3:cloud INSTALL_OLLAMA=1 curl -fsSL https://raw.githubusercontent.com/tjcoder-labs/cli/main/install.sh | zsh
+The installer detects your OS and architecture and downloads a prebuilt binary, or builds from source if there isn't one and `go` is installed. It installs `coder` to `~/.local/bin` (in Termux, to its own `bin`). It also checks for Ollama and offers to install it with a default model. Options go before `bash`:
+
+```bash
+# Install somewhere else, or pin a version
+curl -fsSL https://tjcoder.com/install.sh | INSTALL_DIR=/usr/local/bin VERSION=v0.9.325 bash
+
+# Also install Ollama and pull a default model
+curl -fsSL https://tjcoder.com/install.sh | INSTALL_OLLAMA=1 bash
+
+# Choose the model
+curl -fsSL https://tjcoder.com/install.sh | INSTALL_OLLAMA=1 OLLAMA_MODEL=minimax-m3:cloud bash
 ```
 
 ### From source
@@ -74,7 +83,7 @@ make install        # installs `coder` onto your PATH
 
 ### Requirements
 
-- **An LLM provider** — a TJ Coder account (sign in via `/providers` → `tjcoder`, or `/login`, in the TUI), a local or cloud [Ollama](https://ollama.com) endpoint, or a Google Gemini API key
+- **An LLM provider:** a TJ Coder account (sign in via `/providers` → `tjcoder`, or `/login`, in the TUI), a local or cloud [Ollama](https://ollama.com) endpoint, or a Google Gemini API key
 - **Go 1.25+** (only for building from source)
 
 ## Quick Start
@@ -109,6 +118,43 @@ If you're running Ollama locally, pull a coding-capable model first:
 ollama pull gemma4:cloud        # agents' default model on the ollama provider
 ollama pull minimax-m3:cloud    # strong tool-use alternative
 ```
+
+## MCP tunnels
+
+Give your AI app a computer to work on. In the folder you want it to use, run:
+
+```bash
+npx @tjcoder/cli mcp tunnel --save
+```
+
+or, with the CLI installed, `coder mcp tunnel --save`. It signs you in if needed, opens the TUI, and prints a private link. Add that link to Claude, ChatGPT, Grok or Codex as a custom connector: the [guides](https://tjcoder.com/docs) show the exact menus for each. No open ports, no server to host.
+
+> **Treat the link like a password.** Anyone who has it can run tools on your machine. It is masked on screen until you show it.
+
+- **One link that lasts.** With `--save`, the tunnel comes back on the same link after sleep, a network change or a restart. How long a dropped tunnel waits, and how long a link lives, depend on your plan.
+- **You stay in control.** Every call shows up live in the TUI, and `sudo` always waits for your approval there. The AI app never sees your password.
+- **Free to start.** Watch your live tunnels, minutes and plan at [mcp.tjcoder.com](https://mcp.tjcoder.com).
+
+Inside the TUI:
+
+| Command | Key | What it does |
+| --- | --- | --- |
+| `/mcp tunnel` | | Open a tunnel for this session |
+| `/mcp tunnel show` · `/mcp tunnel hide` | F7 | Show or mask the link |
+| `/mcp tunnel copy` | F8 | Copy the full link, once it is shown |
+| `/mcp tunnel save` | | Keep the same link for next time |
+| `/mcp tunnel stop` | | Close the tunnel and revoke the link |
+| `/upgrade` | F9 | Open your plans |
+
+Useful flags and settings:
+
+- `--workspace-root DIR` shares a folder other than the current one.
+- `--headless` runs without the TUI. It needs an earlier `/login`, and `sudo` is denied. With `--save`, Ctrl-C disconnects without revoking the link.
+- `--show-commands` (or `CODER_MCP_SHOW_COMMANDS=1`) shows full commands in the activity log. Values that look like secrets stay hidden.
+- `CODER_MCP_HIDE_HOST=1` keeps your host name, folder, OS and CLI version off the dashboard.
+- `coder mcp --stdio` serves the same tools to a local MCP client, with no tunnel.
+
+More: [How tunnels work](https://tjcoder.com/docs/how-tunnels-work), [Security](https://tjcoder.com/docs/security), [every tool](https://tjcoder.com/docs/tools), and [MCP_SPEC.md](./MCP_SPEC.md) for the protocol.
 
 ## TJ Coder models (experimental)
 
@@ -150,7 +196,7 @@ A headless run whose final reply is empty exits with status 1 and a message on s
 
 ## Interactive Mode
 
-Type a message to chat, or use slash commands. Start typing `/` to see inline suggestions. Paste multi-line blocks directly — they're kept as a single message and submitted with Enter.
+Type a message to chat, or use slash commands. Start typing `/` to see inline suggestions. Paste multi-line blocks directly: they're kept as a single message and submitted with Enter.
 
 | Command | Description |
 | --- | --- |
@@ -167,6 +213,12 @@ Type a message to chat, or use slash commands. Start typing `/` to see inline su
 | `/task` · `/tasks` | Create a task · open the interactive task pane |
 | `/memory` | Manage persistent memories |
 | `/reminder` · `/trigger` | Create a reminder · trigger an event |
+| `/voice` · `/voice listen` | Spoken replies on or off · dictate (see [Voice](#voice)) |
+| `/mcp` | Connect MCP servers, or open a [tunnel](#mcp-tunnels) |
+| `/canvas` · `/watch` | Open a file beside the chat · watch a command's live output |
+| `/add` · `/use` | Add another folder or an SSH host · switch between them |
+| `/compact` | Summarize the conversation to free context |
+| `/whatsnew` · `/update` | Release notes · install an update |
 | `/scroll` | Scroll the conversation transcript |
 | `/about` | Show the welcome / about screen |
 | `/clear` | Clear the current session |
@@ -178,9 +230,17 @@ Every model call's prompt and completion tokens are recorded per session (in `.e
 
 Editors and selectors (config, environment, agent/model/tool pickers) open **in place of the Conversation pane**, keeping the Cognition and Activity panes visible alongside. Toggle fullscreen to give the transcript the whole width.
 
+## Voice
+
+- `/voice` turns spoken replies on or off.
+- `/voice listen` turns the microphone on and types what you say. It keeps listening through pauses until `/voice stop`. Start talking and a spoken reply stops.
+- **Auto-send each dictation** in `/config` chooses whether each phrase is sent as its own message (the default) or collects in the input until you press Enter.
+
+On Android, voice uses the phone's own speech recognizer and voices. Install the Termux:API app, then run `pkg install termux-api`.
+
 ## Headless Mode
 
-Run a single prompt without the TUI — ideal for scripts, automation, and CI. Prompts can be passed with `-p`, via the `ask` subcommand, or piped over stdin.
+Run a single prompt without the TUI. Ideal for scripts, automation, and CI. Prompts can be passed with `-p`, via the `ask` subcommand, or piped over stdin.
 
 ```bash
 # One-shot prompt
@@ -189,7 +249,7 @@ coder -p "Summarize what internal/tooling/runner.go does"
 # Pipe a file in as the prompt
 cat TESTS.md | coder --all-tools
 
-# Structured output — response is extracted, validated, and pretty-printed
+# Structured output: the response is extracted, validated, and pretty-printed
 coder -p "List the exported functions in cmd/coder/main.go as JSON" --format json
 ```
 
@@ -218,7 +278,7 @@ Useful headless flags:
 | `code-reviewer` | High-signal review and investigation |
 | `android-assistant` | Android system internals and device administration |
 | `cloud-expert` | Google Cloud / gcloud CLI: firewalls, IAM audit, VM management, scaling |
-| `social-researcher` | Browser-driven research & engagement on Reddit, LinkedIn, Google, Gemini — with automatic interaction dedup so nothing is ever liked/upvoted/PM'd twice |
+| `social-researcher` | Browser-driven research & engagement on Reddit, LinkedIn, Google and Gemini, with automatic interaction dedup so nothing is ever liked/upvoted/PM'd twice |
 | `storyteller` | Interactive multi-turn narrative engine; branching stories the user steers |
 
 Select an agent in the TUI with `/agent`, or in headless mode with `--agent <name>`.
@@ -229,9 +289,9 @@ Select an agent in the TUI with `/agent`, or in headless mode with `--agent <nam
 
 **Lifecycle**
 
-- `start_chrome` — launch Chrome with a dedicated profile. Defaults: port `9222` → `~/.chrome-debug`; any other port N → `~/.chrome-debug-N`. Supports `--headless`, custom `--user-data-dir`, and extra args.
-- `stop_chrome` — graceful shutdown via `Browser.close`.
-- `chrome_status` — probe a port; report pages/targets.
+- `start_chrome`: launch Chrome with a dedicated profile. Defaults: port `9222` → `~/.chrome-debug`; any other port N → `~/.chrome-debug-N`. Supports `--headless`, custom `--user-data-dir`, and extra args.
+- `stop_chrome`: graceful shutdown via `Browser.close`.
+- `chrome_status`: probe a port; report pages/targets.
 
 **Tab discipline**
 
@@ -244,8 +304,8 @@ Select an agent in the TUI with `/agent`, or in headless mode with `--agent <nam
 
 **Supporting stores**
 
-- `interaction_log` — persistent ledger at `~/.local/share/coder/interactions.json` for dedup of social actions (upvote / like / comment / DM). `check` before, `record` after — enforced by the `social-researcher` prompt.
-- `research_note` — scoped file store at `~/.local/share/coder/research/` for scraped threads, transcripts, engagement reports. Path traversal protection; atomic writes.
+- `interaction_log`: persistent ledger at `~/.local/share/coder/interactions.json` for dedup of social actions (upvote / like / comment / DM). `check` before, `record` after, enforced by the `social-researcher` prompt.
+- `research_note`: scoped file store at `~/.local/share/coder/research/` for scraped threads, transcripts, engagement reports. Path traversal protection; atomic writes.
 
 **Headless example**
 
@@ -256,7 +316,7 @@ coder -p 'Use browser_bridge to start_chrome on port 9223, then new_tab to examp
 
 ## Configuration
 
-Coder CLI is configured primarily through command-line flags, with a few supported environment variables and per-workspace state on disk.
+TJ Coder CLI is configured primarily through command-line flags, with a few supported environment variables and per-workspace state on disk.
 
 **Environment variables**
 
@@ -271,9 +331,9 @@ Provider, host, and model are selected per run via flags (`--provider`, `--host`
 
 **Per-workspace state** lives under `.ergo-cli-go/` in your working directory:
 
-- `session.json` — conversation history, tasks, memories, and the last-used agent/model
-- `config.json` — user config such as `toolMax` (max tool calls per turn)
-- `environment.tmpl` — your custom `/environment` template (absent = built-in default)
+- `session.json`: conversation history, tasks, memories, and the last-used agent/model
+- `config.json`: user config such as `toolMax` (tool calls per turn, 40 by default)
+- `environment.tmpl`: your custom `/environment` template (absent = built-in default)
 
 Model and agent selections persist across sessions, and the last-used model is shared between interactive and headless runs.
 
@@ -313,11 +373,11 @@ Coder sends anonymous usage stats (PostHog), crash reports (Sentry) and an insta
 
 ## How It Works
 
-1. **Context injection** — runtime environment, repository instructions (`AGENTS.md` / `CODER.md`), and memories are composed into the system prompt.
-2. **Tool invocation** — the model calls tools natively, or via a fenced-JSON fallback the runner parses and dispatches, then feeds results back.
-3. **Agent loop** — the runner iterates tool calls up to a budget, then produces a checkpoint response and hands control back to you.
-4. **Session management** — conversation, tasks, and memories persist per workspace.
-5. **Live UI** — reasoning streams into the Cognition pane, tool activity into the Activity pane, and replies into the Conversation transcript.
+1. **Context injection:** runtime environment, repository instructions (`AGENTS.md` / `CODER.md`), and memories are composed into the system prompt.
+2. **Tool invocation:** the model calls tools natively, or via a fenced-JSON fallback the runner parses and dispatches, then feeds results back.
+3. **Agent loop:** the runner iterates tool calls up to a budget, then produces a checkpoint response and hands control back to you.
+4. **Session management:** conversation, tasks, and memories persist per workspace.
+5. **Live UI:** reasoning streams into the Cognition pane, tool activity into the Activity pane, and replies into the Conversation transcript.
 
 ## Project Layout
 
@@ -367,54 +427,8 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).
 
 ## Attribution
 
-**Coder CLI** is developed and maintained by [TJ Coder](mailto:tj@tjcoder.com) — [LinkedIn](https://www.linkedin.com/in/tjcoder) · [tjcoder-labs](https://github.com/tjcoder-labs) — part of the TJ Coder / AI Labs platform ecosystem of modern, AI-powered tooling for developers.
-
-### MCP tunnels
-
-Run `npx @tjcoder/cli mcp tunnel` (or `coder mcp tunnel --workspace-root DIR`) in a
-terminal for a public, ephemeral secret capability URL. It opens the interactive
-TUI, signs you in first if you aren't yet (the same email link and code as
-`/login`), then opens the tunnel; sudo goes through the TUI's approval gate. Add the
-link as a custom connector in Claude, ChatGPT or Grok (see https://tjcoder.com/connect).
-Add `--save` to keep the same URL: it is saved as soon as the tunnel is ready, and a
-later run reattaches. Bare `coder mcp` shows usage on a terminal;
-`coder mcp --stdio` (or piped stdin/stdout) stays local.
-
-`--headless` runs the tunnel without the TUI, with activity on stderr; it needs a
-prior `/login` and denies sudo. It is chosen automatically when stderr is not a
-terminal. With `--headless --save`, Ctrl-C detaches instead of revoking, and the
-next `--save` run reattaches.
-
-Tunnels reconnect on their own after sleep, network changes and outages, on the
-same URL, without restarting the CLI. How long a dropped tunnel waits for you, and
-how long a link lives, depend on your plan (see https://mcp.tjcoder.com). Each
-tunnel reports its host name, workspace folder, OS and CLI version so the
-dashboard can tell tunnels apart; set `CODER_MCP_HIDE_HOST=1` to send none of it. Their activity log shows only a summary of each
-tool call; add `--show-commands` (or set `CODER_MCP_SHOW_COMMANDS=1`) to see full
-commands and argument values. Secret-looking values are still redacted and file
-bodies are shown by size only.
-
-Inside the TUI, `/mcp tunnel` exposes that live session's tool registry and
-workspace through the same relay. A full-width bar above the chat input shows
-the URL with its secret token masked by default, plus expiry and key hints.
-It has its own input-style surface with matching background, accent beam and
-padding, separated from the chat input by a thin gutter.
-F7 or `/mcp tunnel show` reveals the token, `/mcp tunnel hide` masks it again,
-and after revealing it, F8 or `/mcp tunnel copy` copies the exact full URL via
-the terminal clipboard (where supported), or select the URL-only row directly.
-The slash commands are for devices without function keys (for example Termux).
-Use Fn+F7/F8 on media-key keyboards. No modal overlays the chat and the link is
-never saved in history. The banner shows unique connections, the tool call in
-flight and `reconnecting…`; tunnels redial after dropouts and keep the same link
-(the outage grace and link lifetime depend on your plan). `/mcp tunnel save` persists the token so a
-later `/mcp tunnel` can reattach until you `/mcp tunnel stop` or the lease
-expires, including after a clean TUI exit. `/mcp tunnel stop` removes the bar
-and revokes the link. Interactive sudo remains gated by the owner's existing
-approval/password cards; consumers never receive passwords or approval choices.
-Treat the link as a password, not permission for unattended root. `/mcp` tips
-adapt to login, server names, subcommands and tunnel state. See
-[MCP_SPEC.md](MCP_SPEC.md).
+**TJ Coder CLI** is developed and maintained by [TJ Coder](mailto:tj@tjcoder.com) ([LinkedIn](https://www.linkedin.com/in/tjcoder) · [tjcoder-labs](https://github.com/tjcoder-labs)), part of the TJ Coder / AI Labs platform ecosystem of modern, AI-powered tooling for developers.
