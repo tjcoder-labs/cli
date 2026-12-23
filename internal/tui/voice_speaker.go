@@ -205,9 +205,11 @@ type warmSpeaker struct {
 
 func newWarmSpeaker(voice string) (*warmSpeaker, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	var args []string
+	// The default stream is notifications, which is silent when the phone is
+	// on silent or vibrate. Speech and tones both use the media volume.
+	args := []string{"-s", "MUSIC"}
 	if voice != "" {
-		args = []string{"-n", voice}
+		args = append(args, "-n", voice)
 	}
 	cmd := exec.CommandContext(ctx, "termux-tts-speak", args...)
 	ownProcessGroup(cmd)

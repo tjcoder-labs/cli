@@ -73,7 +73,7 @@ func fakeVoice(t *testing.T, hear string) (*App, string) {
 	t.Setenv("CODER_TTS_DISABLE", "")
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"termux-tts-speak":      "read -r line || exit 0\necho \"$line\" >> " + dir + "/said\nsleep 0.3\n",
+		"termux-tts-speak":      "[ \"$1 $2\" = \"-s MUSIC\" ] || exit 3\nread -r line || exit 0\necho \"$line\" >> " + dir + "/said\nsleep 0.3\n",
 		"termux-speech-to-text": hear,
 		"termux-media-player":   "exit 0\n", // never a real sound
 	} {

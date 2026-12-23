@@ -3,6 +3,20 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.334",
+      "date": "2026-12-23",
+      "title": "Heard on a silenced phone",
+      "summary": "On Android, spoken replies and announcements use the media volume.",
+      "changes": {
+        "fixed": [
+          {
+            "text": "On Android, the voice can be heard when the phone is on silent or vibrate.",
+            "details": "It used the notification volume. The tones already used the media volume."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.333",
       "date": "2026-12-23",
       "title": "Announcements you can hear",

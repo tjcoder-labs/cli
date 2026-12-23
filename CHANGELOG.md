@@ -4,6 +4,15 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.334 — 2026-12-23
+
+**Heard on a silenced phone.** On Android, spoken replies and announcements use the media volume.
+
+### Fixed
+
+- On Android, the voice can be heard when the phone is on silent or vibrate.
+  It used the notification volume. The tones already used the media volume.
+
 ## 0.9.333 — 2026-12-23
 
 **Announcements you can hear.** An agent can tell you something out loud on your device, and changes to tasks and memories no longer get lost.
