@@ -19,6 +19,11 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 - A new Auto-send each dictation setting in /config sends each transcribed fragment as its own message.
   Without it, fragments collect in the input field until you press Enter.
 
+### Changed
+
+- What's New now shows every earlier release below the new ones, newest first with dates, and scrolls all the way back. (`/whatsnew`)
+  Before, it stopped after five releases. /whatsnew opens the same history at any time.
+
 ### Fixed
 
 - The microphone no longer picks up and re-transcribes the reply being spoken.

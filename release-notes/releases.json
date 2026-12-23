@@ -39,6 +39,15 @@
             "text": "Pausing while dictating no longer resets or repeats the last words.",
             "details": "Each fragment is added to what came before, and overlapping words are trimmed."
           }
+        ],
+        "changed": [
+          {
+            "text": "What's New now shows every earlier release below the new ones, newest first with dates, and scrolls all the way back.",
+            "details": "Before, it stopped after five releases. /whatsnew opens the same history at any time.",
+            "commands": [
+              "/whatsnew"
+            ]
+          }
         ]
       }
     },

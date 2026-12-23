@@ -54,7 +54,7 @@ func TestWhatsNewTextListsReleaseNotes(t *testing.T) {
 			"fixed": {{Text: "Old bug", Breaking: true}},
 		},
 	}}
-	got := whatsNewText(a.palette, rels, "Updated from 9.9.8 to 9.9.9")
+	got := whatsNewText(a.palette, rels, 1, "Updated from 9.9.8 to 9.9.9")
 	for _, want := range []string{"9.9.9", "A [title[]", "Summary text.", "Added", "New thing", "coder mcp tunnel", "Fixed", "Old bug", "breaking", "Updated from 9.9.8"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -100,5 +100,35 @@ func TestWhatsNewCommandShowsHistory(t *testing.T) {
 		if view, ok2 := flex.GetItem(0).(*tview.TextView); ok2 && !strings.Contains(view.GetText(false), prev) {
 			t.Fatalf("history pane missing previous release %q", prev)
 		}
+	}
+}
+
+// After an upgrade the pane leads with the new releases and then keeps going
+// through every earlier one, newest first, each with its date.
+func TestWhatsNewTextShowsFullHistoryNewestFirst(t *testing.T) {
+	notes, err := releasenotes.Embedded()
+	if err != nil || len(notes.Releases) < 7 {
+		t.Skip("need several bundled releases")
+	}
+	a := newTestApp(t)
+	rels := notes.Between("", notes.Releases[0].Version)
+	got := whatsNewText(a.palette, rels, 2, "")
+	last := -1
+	for _, r := range rels {
+		at := strings.Index(got, "::b]"+r.Version+"[-:-:-]")
+		if at <= last {
+			t.Fatalf("release %s missing or out of order", r.Version)
+		}
+		if !strings.Contains(got[at:min(at+120, len(got))], r.Date) {
+			t.Errorf("release %s has no date beside it", r.Version)
+		}
+		last = at
+	}
+	div := strings.Index(got, "Earlier releases")
+	if div < strings.Index(got, rels[1].Version) || div > strings.Index(got, "::b]"+rels[2].Version) {
+		t.Error("divider should sit between the new and the earlier releases")
+	}
+	if strings.Contains(whatsNewText(a.palette, rels, 0, ""), "Earlier releases") {
+		t.Error("plain history should have no divider")
 	}
 }

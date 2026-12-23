@@ -10,9 +10,6 @@ import (
 	"github.com/tjcoder-labs/cli/internal/session"
 )
 
-// whatsNewMaxReleases caps how many releases the pane lists after a big jump.
-const whatsNewMaxReleases = 5
-
 // whatsNewSections is the order change groups appear in, matching CHANGELOG.md.
 var whatsNewSections = []struct{ key, label string }{
 	{"added", "Added"},
@@ -49,11 +46,13 @@ func (a *App) maybeShowWhatsNew() {
 	if err != nil {
 		return
 	}
-	rels := notes.Between(last, v)
-	if len(rels) == 0 {
+	fresh := len(notes.Between(last, v))
+	if fresh == 0 {
 		return
 	}
-	a.showWhatsNew(rels, fmt.Sprintf("Updated from %s to %s", last, v))
+	// The new releases come first; the full history follows, so the user can
+	// keep scrolling back through earlier work.
+	a.showWhatsNew(notes.Between("", v), fresh, fmt.Sprintf("Updated from %s to %s", last, v))
 }
 
 // handleWhatsNewCommand is /whatsnew [version]: the release history up to
@@ -80,16 +79,17 @@ func (a *App) handleWhatsNewCommand(parts []string) {
 		a.appendActivity("No release notes are bundled with this build.")
 		return
 	}
-	a.showWhatsNew(rels, "")
+	a.showWhatsNew(rels, 0, "")
 }
 
 // showWhatsNew opens the dismissible release-notes pane. Arrow keys and
-// PgUp/PgDn scroll; Enter, Esc or q close it.
-func (a *App) showWhatsNew(rels []releasenotes.Release, lead string) {
+// PgUp/PgDn scroll; Enter, Esc or q close it. fresh is how many of the
+// leading releases are new to this user (0 when the pane is a plain history).
+func (a *App) showWhatsNew(rels []releasenotes.Release, fresh int, lead string) {
 	view := tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetWordWrap(true)
 	view.SetBackgroundColor(a.palette.BgInput)
 	view.SetTextColor(a.palette.TextMain)
-	view.SetText(whatsNewText(a.palette, rels, lead))
+	view.SetText(whatsNewText(a.palette, rels, fresh, lead))
 	view.ScrollToBeginning()
 	view.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyEscape || ev.Key() == tcell.KeyEnter || (ev.Key() == tcell.KeyRune && ev.Rune() == 'q') {
@@ -100,7 +100,7 @@ func (a *App) showWhatsNew(rels []releasenotes.Release, lead string) {
 	})
 	hint := tview.NewTextView().SetDynamicColors(true)
 	hint.SetBackgroundColor(a.palette.BgInput)
-	hint.SetText(fmt.Sprintf("[%s]↑↓ scroll  ·  Enter or Esc close  ·  /whatsnew shows this again[-]", a.palette.HexDim))
+	hint.SetText(fmt.Sprintf("[%s]↑↓ PgUp/PgDn scroll  ·  Enter or Esc close  ·  /whatsnew shows this again[-]", a.palette.HexDim))
 	panel := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(view, 0, 1, true).
 		AddItem(hint, 1, 0, false)
@@ -108,19 +108,19 @@ func (a *App) showWhatsNew(rels []releasenotes.Release, lead string) {
 	a.showModal("What's new", panel)
 }
 
-// whatsNewText renders releases (newest first) from releases.json.
-func whatsNewText(pal Palette, rels []releasenotes.Release, lead string) string {
+// whatsNewText renders every given release (newest first) from releases.json,
+// with a divider between the fresh ones and the earlier history.
+func whatsNewText(pal Palette, rels []releasenotes.Release, fresh int, lead string) string {
 	var b strings.Builder
 	if lead != "" {
 		fmt.Fprintf(&b, "[%s]%s[-]\n\n", pal.HexDim, tview.Escape(lead))
 	}
-	shown := rels
-	if len(shown) > whatsNewMaxReleases {
-		shown = shown[:whatsNewMaxReleases]
-	}
-	for i, r := range shown {
+	for i, r := range rels {
 		if i > 0 {
 			b.WriteString("\n")
+		}
+		if fresh > 0 && i == fresh {
+			fmt.Fprintf(&b, "[%s]──── Earlier releases ────[-]\n\n", pal.HexDim)
 		}
 		fmt.Fprintf(&b, "[%s::b]%s[-:-:-]  [%s]%s[-]\n", pal.HexPurple, tview.Escape(r.Version), pal.HexDim, tview.Escape(r.Date))
 		if r.Title != "" {
@@ -152,9 +152,6 @@ func whatsNewText(pal Palette, rels []releasenotes.Release, lead string) string 
 		for _, n := range r.Notes {
 			fmt.Fprintf(&b, "\n[%s]%s[-]\n", pal.HexDim, tview.Escape(n))
 		}
-	}
-	if extra := len(rels) - len(shown); extra > 0 {
-		fmt.Fprintf(&b, "\n[%s]…and %d earlier release(s). Full history: CHANGELOG.md[-]\n", pal.HexDim, extra)
 	}
 	return b.String()
 }
