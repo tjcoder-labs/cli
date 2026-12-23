@@ -70,7 +70,8 @@ type AppConfig struct {
 	// add|list|status|remove|tunnel and by the mcp_{server}_{tool} tool
 	// namespace) onto the connection details. The /mcp slash
 	// command mutates this map; the /config JSON editor round-trips
-	// it verbatim.
+	// it verbatim. These are this folder's own; servers for every
+	// folder live in the user-level mcp.json (see mcp_global.go).
 	MCPServers map[string]MCPServerConfig `json:"mcp_servers,omitempty"`
 	// CaptureDir is the directory where /screenshot and /capture save
 	// their media. An empty string means the default (~/Downloads).

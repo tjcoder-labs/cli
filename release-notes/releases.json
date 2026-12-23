@@ -14,6 +14,13 @@
             "commands": [
               "/voice"
             ]
+          },
+          {
+            "text": "/mcp add --global sets up an MCP server once for every folder.",
+            "details": "A folder's own server wins over a global one of the same name.",
+            "commands": [
+              "/mcp"
+            ]
           }
         ],
         "changed": [
@@ -28,6 +35,13 @@
           {
             "text": "The microphone closes while the agent talks, and opens again right after.",
             "details": "Press Esc to cut a reply short. This replaces talking over a reply, which let the agent hear itself."
+          },
+          {
+            "text": "/reinvoke now just relaunches, from any folder, and never builds. To build first, use /reinvoke build [path].",
+            "details": "It keeps the session, arguments and tunnel link, and starts the newest installed version. The path to your clone is remembered.",
+            "commands": [
+              "/reinvoke"
+            ]
           }
         ],
         "fixed": [

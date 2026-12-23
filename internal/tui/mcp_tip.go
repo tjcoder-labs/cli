@@ -8,8 +8,8 @@ import (
 
 // Plain text: rendering escapes the whole tip, including configured names.
 func (a *App) mcpTip(text string) string {
-	names := make([]string, 0, len(a.config.MCPServers))
-	for name := range a.config.MCPServers {
+	names := make([]string, 0, len(a.config.MCPServers)+len(a.globalMCP))
+	for name := range a.mcpServers() {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -20,12 +20,12 @@ func (a *App) mcpTip(text string) string {
 	}
 	switch sub {
 	case "add":
-		return "/mcp add <name> <url|command> [args...] — connect HTTP or a local process; quote arguments with spaces."
+		return "/mcp add [--global] <name> <url|command> [args...] — connect HTTP or a local process; --global adds it to every folder; quote arguments with spaces."
 	case "remove":
 		if len(names) == 0 {
 			return "/mcp remove <name> — no servers configured; use /mcp add first."
 		}
-		return "/mcp remove <name> — disconnect and forget a server: " + strings.Join(names, ", ")
+		return "/mcp remove [--global] <name> — disconnect and forget a server: " + strings.Join(names, ", ")
 	case "list":
 		return "/mcp list — show configured servers, their tools and short descriptions."
 	case "status":

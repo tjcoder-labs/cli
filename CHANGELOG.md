@@ -11,6 +11,8 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
 ### Added
 
 - /voice call turns on spoken replies and the microphone together. (`/voice`)
+- /mcp add --global sets up an MCP server once for every folder. (`/mcp`)
+  A folder's own server wins over a global one of the same name.
 
 ### Changed
 
@@ -20,6 +22,8 @@ All notable changes to Coder CLI. The source of truth is [release-notes/releases
   On a Mac, it used to wait for a 30 second timer.
 - The microphone closes while the agent talks, and opens again right after.
   Press Esc to cut a reply short. This replaces talking over a reply, which let the agent hear itself.
+- /reinvoke now just relaunches, from any folder, and never builds. To build first, use /reinvoke build [path]. (`/reinvoke`)
+  It keeps the session, arguments and tunnel link, and starts the newest installed version. The path to your clone is remembered.
 
 ### Fixed
 

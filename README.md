@@ -215,6 +215,7 @@ Type a message to chat, or use slash commands. Start typing `/` to see inline su
 | `/reminder` · `/trigger` | Create a reminder · trigger an event |
 | `/voice call` · `/voice` | Talk both ways · spoken replies only (see [Voice](#voice)) |
 | `/mcp` | Connect MCP servers, or open a [tunnel](#mcp-tunnels) |
+| `/mcp add [--global] <name> <url or command>` | Connect a server in this folder, or in every folder with `--global`. A folder's own server wins over a global one of the same name |
 | `/canvas` · `/watch` | Open a file beside the chat · watch a command's live output |
 | `/add` · `/use` | Add another folder or an SSH host · switch between them |
 | `/compact` | Summarize the conversation to free context |

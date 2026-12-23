@@ -310,7 +310,9 @@ type App struct {
 	// card can offer to retry it.
 	lastTurnPrompt string
 	mcpClient      *mcp.Client
-	mcpTunnel      *interactiveMCPTunnel
+	// globalMCP is the user-level server set; see mcpServers.
+	globalMCP map[string]MCPServerConfig
+	mcpTunnel *interactiveMCPTunnel
 	// mcpBlocked keeps the tunnel bar up with a quota or plan notice after the
 	// relay refused to open a tunnel, so the reason is not lost in activity.
 	mcpBlocked *mcpBlockedNotice
@@ -716,26 +718,28 @@ func New(provider client.Provider, registry *tools.Registry, workspaceRoot, mode
 }
 
 // loadMCPServers hydrates the in-memory mcpClient from the persisted
-// config.MCPServers map. Each enabled entry is registered; failures
+// global and per-folder servers. Each enabled entry is registered; failures
 // (network errors during tools/list discovery, bad URLs) are recorded
 // in the activity log so the user knows why a server didn't come up.
 // It is safe to call before the TUI event loop starts — appendActivity
 // just appends to a TextView and is benign if the view isn't yet
 // attached to a page.
 func (a *App) loadMCPServers() {
-	if a.mcpClient == nil || len(a.config.MCPServers) == 0 {
+	if a.mcpClient == nil {
 		return
 	}
-	for name, sc := range a.config.MCPServers {
+	var err error
+	if a.globalMCP, err = readGlobalMCP(); err != nil {
+		a.appendActivity(fmt.Sprintf("[%s::b]✗ Global MCP servers not loaded[-::B]: %s", a.palette.HexAlert, tview.Escape(err.Error())))
+	}
+	for name, sc := range a.mcpServers() {
 		if !sc.Enabled {
 			continue
 		}
-		if err := a.mcpClient.AddServerConfig(name, sc); err != nil {
+		if err := a.connectMCPServer(name, sc); err != nil {
 			a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP %s failed[-::B]: %v", a.palette.HexAlert, name, err))
 			continue
 		}
-		tools.RegisterMCPClient(a.registry, a.mcpClient)
-		a.enableMCPTools()
 		a.appendActivity(fmt.Sprintf("MCP server [%s]%s[-] restored from config", a.palette.HexLavender, name))
 	}
 }
@@ -5925,13 +5929,12 @@ func (a *App) handleMCPCommand(parts []string) {
 	case "tunnel":
 		a.handleMCPTunnel(parts[2:])
 	case "add":
-		if len(parts) < 4 {
-			a.appendActivity("Usage: /mcp add <name> <url|command> [args...]")
+		args, global := cutGlobalFlag(parts[2:])
+		if len(args) < 2 {
+			a.appendActivity("Usage: /mcp add [--global] <name> <url|command> [args...]")
 			return
 		}
-		name := parts[2]
-		target := parts[3]
-		rest := parts[4:]
+		name, target, rest := args[0], args[1], args[2:]
 		sc := MCPServerConfig{Type: "stdio", Command: target, Args: append([]string(nil), rest...), Enabled: true}
 		if strings.HasPrefix(strings.ToLower(target), "http://") || strings.HasPrefix(strings.ToLower(target), "https://") {
 			sc = MCPServerConfig{Type: "sse", URL: target, Enabled: true}
@@ -5947,26 +5950,50 @@ func (a *App) handleMCPCommand(parts []string) {
 				return
 			}
 		}
-		err := a.mcpClient.AddServerConfig(name, sc)
-		if err != nil {
+		if global {
+			if _, exists := a.globalMCP[name]; exists {
+				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP add failed[-::B]: a global server named %q already exists; use /mcp remove --global %s first", a.palette.HexAlert, name, name))
+				return
+			}
+			if _, local := a.config.MCPServers[name]; local {
+				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP add failed[-::B]: this folder already has its own %q, which would hide the global one here; use /mcp remove %s first", a.palette.HexAlert, name, name))
+				return
+			}
+		}
+		// A folder entry takes over from a global one of the same name.
+		replaced, overrides := a.globalMCP[name]
+		overrides = overrides && a.mcpIsGlobal(name)
+		if overrides {
+			_ = a.disconnectMCPServer(name)
+		}
+		if err := a.connectMCPServer(name, sc); err != nil {
+			if overrides && replaced.Enabled {
+				_ = a.mcpClient.RemoveServer(name) // clear the failed attempt
+				_ = a.connectMCPServer(name, replaced)
+			}
 			a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP add failed[-::B]: %v", a.palette.HexAlert, err))
 			return
 		}
-		// Register the tools in the global registry
-		tools.RegisterMCPClient(a.registry, a.mcpClient)
-		a.enableMCPTools()
-		// Persist to config so the integration survives restarts and
-		// shows up in /config's JSON editor.
-		if a.config.MCPServers == nil {
-			a.config.MCPServers = make(map[string]MCPServerConfig)
+		// Persist so the integration survives restarts: for every folder in
+		// the global file, or in this folder's config (shown by /config).
+		var saveErr error
+		scope := "in this folder"
+		if global {
+			scope = "in every folder"
+			saveErr = a.updateGlobalMCP(func(m map[string]MCPServerConfig) { m[name] = sc })
+		} else {
+			if a.config.MCPServers == nil {
+				a.config.MCPServers = make(map[string]MCPServerConfig)
+			}
+			a.config.MCPServers[name] = sc
+			saveErr = a.saveConfig(a.config)
 		}
-		a.config.MCPServers[name] = sc
-		if saveErr := a.saveConfig(a.config); saveErr != nil {
+		if saveErr != nil {
 			a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP %s added in-memory but config save failed[-::B]: %v",
 				a.palette.HexAlert, name, saveErr))
 			return
 		}
-		a.appendActivity(fmt.Sprintf("Successfully added MCP server [%s]%s[-] and registered tools", a.palette.HexLavender, name))
+		a.appendActivity(fmt.Sprintf("Successfully added MCP server [%s]%s[-] %s and registered tools", a.palette.HexLavender, name, scope))
 
 	case "list", "status":
 		if action == "status" {
@@ -5983,7 +6010,8 @@ func (a *App) handleMCPCommand(parts []string) {
 			a.appendActivity("MCP tunnel: " + state + ". /mcp tunnel [stop|save|show|hide|copy]")
 		}
 		statuses := a.mcpClient.Statuses()
-		for name, sc := range a.config.MCPServers {
+		configured := a.mcpServers()
+		for name, sc := range configured {
 			if _, exists := statuses[name]; !exists {
 				typ := sc.Type
 				if typ == "" {
@@ -6009,10 +6037,14 @@ func (a *App) handleMCPCommand(parts []string) {
 			if status.Connected {
 				state = "connected"
 			}
-			if sc, ok := a.config.MCPServers[name]; ok && !sc.Enabled {
+			if sc, ok := configured[name]; ok && !sc.Enabled {
 				state = "disconnected (disabled)"
 			}
-			fmt.Fprintf(&b, "- %s | %s | %s | %s | %d tools\n", name, status.Type, status.Target, state, status.ToolCount)
+			label := name
+			if a.mcpIsGlobal(name) {
+				label += " (global)"
+			}
+			fmt.Fprintf(&b, "- %s | %s | %s | %s | %d tools\n", label, status.Type, status.Target, state, status.ToolCount)
 			if status.LastError != "" {
 				fmt.Fprintf(&b, "  Last error: %s\n", status.LastError)
 			}
@@ -6039,22 +6071,42 @@ func (a *App) handleMCPCommand(parts []string) {
 		a.appendActivity(tview.Escape(b.String()))
 
 	case "remove", "rm":
-		if len(parts) < 3 {
-			a.appendActivity("Usage: /mcp remove <name> (alias: rm)")
+		args, global := cutGlobalFlag(parts[2:])
+		if len(args) < 1 {
+			a.appendActivity("Usage: /mcp remove [--global] <name> (alias: rm)")
 			return
 		}
-		name := parts[2]
-		if err := a.mcpClient.RemoveServer(name); err != nil {
-			if _, configured := a.config.MCPServers[name]; !configured {
+		name := args[0]
+		if !global && a.mcpIsGlobal(name) {
+			a.appendActivity(fmt.Sprintf("MCP server [%s]%s[-] is global, so every folder uses it. To remove it everywhere: /mcp remove --global %s", a.palette.HexLavender, name, name))
+			return
+		}
+		if global {
+			inEffect := a.mcpIsGlobal(name)
+			found := false
+			if err := a.updateGlobalMCP(func(m map[string]MCPServerConfig) {
+				_, found = m[name]
+				delete(m, name)
+			}); err != nil {
 				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP remove failed[-::B]: %v", a.palette.HexAlert, err))
 				return
 			}
+			if !found && !inEffect {
+				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP remove failed[-::B]: no global server named %q", a.palette.HexAlert, name))
+				return
+			}
+			if inEffect {
+				_ = a.disconnectMCPServer(name)
+			}
+			a.appendActivity(fmt.Sprintf("Removed global MCP server [%s]%s[-]", a.palette.HexLavender, name))
+			return
 		}
-		// Drop the mcp_{name}_* tools from the agent's tool set so
-		// they stop being offered as available functions.
-		tools.UnregisterMCPServer(a.registry, name)
-		// Drop from persisted config.
-		if _, ok := a.config.MCPServers[name]; ok {
+		_, configured := a.config.MCPServers[name]
+		if err := a.disconnectMCPServer(name); err != nil && !configured {
+			a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP remove failed[-::B]: %v", a.palette.HexAlert, err))
+			return
+		}
+		if configured {
 			delete(a.config.MCPServers, name)
 			if saveErr := a.saveConfig(a.config); saveErr != nil {
 				a.appendActivity(fmt.Sprintf("[%s::b]✗ MCP %s removed in-memory but config save failed[-::B]: %v",
@@ -6063,6 +6115,14 @@ func (a *App) handleMCPCommand(parts []string) {
 			}
 		}
 		a.appendActivity(fmt.Sprintf("Removed MCP server [%s]%s[-]", a.palette.HexLavender, name))
+		// With the folder's own entry gone, a global one is in effect again.
+		if sc, ok := a.globalMCP[name]; ok && sc.Enabled {
+			if err := a.connectMCPServer(name, sc); err != nil {
+				a.appendActivity(fmt.Sprintf("[%s::b]✗ Global MCP %s failed[-::B]: %v", a.palette.HexAlert, name, err))
+				return
+			}
+			a.appendActivity(fmt.Sprintf("Now using the global MCP server [%s]%s[-]", a.palette.HexLavender, name))
+		}
 
 	default:
 		a.appendActivity("Unknown MCP action. Use add, list, status, remove, or tunnel.")

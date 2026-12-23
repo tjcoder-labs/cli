@@ -98,7 +98,8 @@ func (a *App) mcpSubcommandArgs() []wsArg {
 	return []wsArg{
 		{label: "list", insert: "list", desc: "configured servers, their tools and descriptions"},
 		{label: "status", insert: "status", desc: "transport, connection state, tool counts, last errors"},
-		{label: "add <name> <url|command>", insert: "add ", desc: "connect an HTTP server or local process"},
+		{label: "add <name> <url|command>", insert: "add ", desc: "connect an HTTP server or local process in this folder"},
+		{label: "add --global <name> <url|command>", insert: "add --global ", desc: "the same, in every folder"},
 		{label: "remove <name>", insert: "remove ", desc: "disconnect and forget a server (alias: rm)"},
 		tunnel,
 	}
@@ -112,11 +113,18 @@ func (a *App) mcpTunnelStopDesc() string {
 }
 
 func (a *App) mcpServerArgs(prefix, insertPrefix string) (string, []wsArg, bool) {
+	if r, found := cutWord(prefix, "--global"); found {
+		return a.mcpServerNameArgs(a.globalMCP, r, insertPrefix+"--global ")
+	}
+	return a.mcpServerNameArgs(a.mcpServers(), prefix, insertPrefix)
+}
+
+func (a *App) mcpServerNameArgs(servers map[string]MCPServerConfig, prefix, insertPrefix string) (string, []wsArg, bool) {
 	if strings.ContainsAny(prefix, " \t") {
 		return "", nil, false
 	}
-	names := make([]string, 0, len(a.config.MCPServers))
-	for name := range a.config.MCPServers {
+	names := make([]string, 0, len(servers))
+	for name := range servers {
 		if strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix)) {
 			names = append(names, name)
 		}
@@ -124,7 +132,14 @@ func (a *App) mcpServerArgs(prefix, insertPrefix string) (string, []wsArg, bool)
 	sort.Strings(names)
 	items := make([]wsArg, 0, len(names))
 	for _, n := range names {
-		items = append(items, wsArg{label: n, insert: insertPrefix + n, desc: "disconnect and forget " + n})
+		insert, desc := insertPrefix+n, "disconnect and forget "+n
+		if a.mcpIsGlobal(n) {
+			desc = "global: disconnect and forget " + n + " in every folder"
+			if !strings.HasSuffix(insertPrefix, "--global ") {
+				insert = insertPrefix + "--global " + n
+			}
+		}
+		items = append(items, wsArg{label: n, insert: insert, desc: desc})
 		if len(items) >= wsArgMaxItems {
 			break
 		}

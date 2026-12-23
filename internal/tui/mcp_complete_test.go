@@ -18,7 +18,7 @@ func TestMCPArgumentPaletteMatchesAdd(t *testing.T) {
 		if a.hintMode != "wsargs" || a.wsArgCmd != "mcp" {
 			t.Fatalf("mode %q", a.hintMode)
 		}
-		if got := strings.Join(wsLabels(a), "|"); got != "list|status|add <name> <url|command>|remove <name>|tunnel" {
+		if got := strings.Join(wsLabels(a), "|"); got != "list|status|add <name> <url|command>|add --global <name> <url|command>|remove <name>|tunnel" {
 			t.Fatal(got)
 		}
 		if txt := stripTags(a.renderWorkspaceArgPalette()); !strings.Contains(txt, "list") || !strings.Contains(txt, "mcp:") {
