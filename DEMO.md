@@ -16,7 +16,7 @@ software-engineer agent and say:
 Execute DEMO.md
 ```
 
-The agent will read this guide, then walk you through it section by section —
+The agent will read this guide, then follow [the full tour](#the-full-tour-one-small-project-all-34-tools) below,
 creating tasks as a roadmap, running the demo prompts on your behalf, and
 pausing with `ask_user` whenever a decision genuinely needs you (switching
 agents, approving a `sudo` command, choosing a demo direction). It drives the
@@ -26,8 +26,52 @@ cards, steer it mid-turn if you want to skip ahead, and it keeps going.
 **Before anything else, the agent MUST open with an `ask_user` card** asking how
 you intend to use the app (coding assistant / system admin / research / creative),
 and then tailor the demo order to your answer. Do this first — it doubles as the
-Section 9 `ask_user` showcase. Right after the card, jump into the **sudo
-elevation demo (Section 8)** while the authorization flow is fresh.
+Section 9 `ask_user` showcase. Right after the card, do the **sudo elevation
+step** (step 2 of the tour, explained in Section 8) while the flow is fresh.
+
+---
+
+## The full tour: one small project, all 34 tools
+
+This is the default when someone says `Execute DEMO.md`. It builds one small
+thing from start to finish, and every built-in tool gets used once for a real
+reason. The numbered sections further down go deeper on single features.
+
+**Rules for the agent running it**
+
+- Work in a new scratch folder, `demo-tour/`, inside the workspace. Touch
+  nothing outside it.
+- Build something the user would want. Use their answer from step 1; if they
+  have no idea, build a word counter.
+- One line before each step saying what it shows. No lectures.
+- Read-only for anything outside this machine: no emails sent, no DNS changed,
+  nothing posted.
+- If a tool has nothing to work with (no phone, no Chrome, no API key), say so
+  in one line and move on. Never fake a result.
+- Stop and ask only where the table says so. If the user steers, follow them.
+
+| Step | What happens | Tools |
+| --- | --- | --- |
+| 1. Meet | Ask what they use the CLI for, and what small thing to build. Tailor the rest to the answer. | `ask_user` |
+| 2. Stay in control | Check one system service with `sudo`. The approval card appears. Denying is a fine answer: say so and carry on. | `run_command` |
+| 3. Plan | Turn the idea into three to five tasks and show the tasks pane. Save their answer from step 1 as a memory. | `manage_items`, `ui_control` |
+| 4. Look around | Read the project before changing it: stack, folders, Git state, recent commits, one search, one file. | `inspect_project`, `list_directory`, `git_status`, `git_log`, `search_code`, `read_file` |
+| 5. Build | Create the program and a test, write a README, then add a usage line to it. | `create_file`, `write_file`, `append_file` |
+| 6. Prove it | Run the test. Find one edge case, fix it, show the changed lines, run the test again. | `run_test`, `edit_file`, `highlight_code` |
+| 7. Tidy | Rename one file and delete a leftover. Offer to open the result in their editor, and do it only on a yes. | `move_file`, `delete_file`, `open_in_ide` |
+| 8. Keep working | Start a slow command in the background, carry on, then come back for its output. | `run_command`, `background_job` |
+| 9. Look outside | Download one public page. List the open browser tabs without changing them. | `fetch`, `browser_bridge` |
+| 10. Remember | Save a short note on what was built, record the tour as done, check the interaction log, then set a reminder and delete it again. | `research_note`, `manage_ledger`, `interaction_log`, `set_reminder`, `manage_items` |
+| 11. Bring in help | Have the code reviewer check the program while you list the models available. Collect the review and fix one real finding. | `delegate`, `list_available_models`, `collect`, `edit_file` |
+| 12. Change gears | Switch model for one short answer, then switch back. | `manage_model` |
+| 13. Connected services | Only if set up: list phones over `adb`, list recent emails, list Cloudflare zones. Read-only. | `adb_shell`, `resend`, `cloudflare` |
+| 14. Wrap up | Open the release notes, sum up what was built in three lines, and ask what to do next. Offer to delete `demo-tour/`. | `invoke_cli_command`, `ask_user` |
+
+**Short version (about three minutes):** steps 1, 2, 3, 5, 6 and 14. This is the
+one to record.
+
+Tools from your own MCP servers are extra. If any are connected, name them in
+step 14.
 
 ---
 
@@ -363,15 +407,12 @@ Run through the command surface grouped by theme:
 ---
 
 ## Suggested demo order (15-minute version)
-1. `ask_user` intro card → tailor demo to user's intent (0:30)
-2. sudo elevation demo — Section 8 (1:30)
-3. `/about` + `/help` — orient (0:30)
-2. software-engineer: build-the-word-counter script (4:00)
-3. git status/log + background job (1:30)
-4. `/agent` → cloud-expert: gcloud preflight + Cloudflare list (2:30)
-5. `/agent` → social-researcher: tab list + interaction log (2:00)
-6. `/agent` → storyteller: one branching scene (2:00)
-7. Slash-command highlights: `/canvas`, `/memory`, `/task`, `/add` (1:30)
-8. Q&A (1:00)
 
-Total: ~15 minutes, touching all 7 agents and most tool families.
+1. Full tour, steps 1 to 8: intro card, sudo approval, build and test (6:00)
+2. Full tour, steps 9 to 14: browser, notes, a second agent, wrap up (4:00)
+3. `/about` and `/help` to orient (0:30)
+4. `/agent` to storyteller: one branching scene (1:30)
+5. Slash commands: `/canvas`, `/memory`, `/task`, `/add` (1:30)
+6. Questions (1:30)
+
+Total: 15 minutes, covering every built-in tool.
