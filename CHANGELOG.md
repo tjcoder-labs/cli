@@ -4,6 +4,30 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.325 — 2026-12-22
+
+**Voice works on Termux, and sounds natural.** /voice listen now transcribes speech on Android through Termux, spoken replies use the Android voice instead of espeak, you can talk over a reply to stop it, and the voice no longer echoes itself or reads out markdown.
+
+### Added
+
+- /voice listen works on Termux, using the phone's speech recognizer through termux-speech-to-text.
+  Requires the Termux:API app. The microphone stays on across pauses until /voice stop, adding each fragment to the input field.
+- Spoken replies on Termux use the Android TTS engine, a natural voice instead of espeak.
+  termux-tts-speak is preferred when available. A configured voice name selects the TTS engine id.
+- Starting to speak stops the spoken reply, so you can talk over it without pressing Esc.
+  The first recognized fragment during /voice listen cuts off any reply that is being spoken.
+- A new Auto-send each dictation setting in /config sends each transcribed fragment as its own message.
+  Without it, fragments collect in the input field until you press Enter.
+
+### Fixed
+
+- The microphone no longer picks up and re-transcribes the reply being spoken.
+  Each recognition pass waits until speech has finished.
+- Spoken replies no longer read out markdown, HTML tags, code or links.
+  They are stripped before the text reaches the TTS engine.
+- Pausing while dictating no longer resets or repeats the last words.
+  Each fragment is added to what came before, and overlapping words are trimmed.
+
 ## 0.9.311 — 2026-12-22
 
 **The tunnel bar tells you when your minutes are used up.** If the relay refuses to open a tunnel because your monthly minutes are used up, the tunnel bar now stays up with the reason, when your minutes reset, and F9 or /upgrade to open your plans. /mcp tunnel stop dismisses it.

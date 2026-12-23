@@ -48,6 +48,13 @@ type AppConfig struct {
 	// VoiceModel synthesizes short, natural spoken replies. Empty uses a
 	// fast compatible model; "off" disables synthesis and uses local text.
 	VoiceModel string `json:"voiceModel,omitempty"`
+	// VoiceAutoSubmit sends each transcribed fragment as a message as soon
+	// as it is recognized, instead of waiting for the user to press Enter.
+	// It is enabled by default; set VoiceNoAutoSubmit to opt out.
+	VoiceAutoSubmit bool `json:"voiceAutoSubmit,omitempty"`
+	// VoiceNoAutoSubmit disables the default auto-send behavior for voice
+	// dictation, so fragments accumulate in the input field until Enter.
+	VoiceNoAutoSubmit bool `json:"voiceNoAutoSubmit,omitempty"`
 	// AutoCompactPercent is the context-window fill percentage at which
 	// the app automatically compacts history when a turn settles. 0
 	// (the default) disables automatic compaction; a positive value

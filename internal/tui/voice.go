@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -46,6 +47,11 @@ func ttsBinary() string {
 			return "say"
 		}
 		return ""
+	}
+	// termux-tts-speak drives the Android TTS engine (Google's, by default),
+	// which sounds far more natural than espeak.
+	if _, err := exec.LookPath("termux-tts-speak"); err == nil {
+		return "termux-tts-speak"
 	}
 	if _, err := exec.LookPath("espeak"); err == nil {
 		return "espeak"
@@ -109,7 +115,8 @@ func (a *App) flushVoiceSpeech() {
 }
 
 func (a *App) optimizeForVoice(completion string) string {
-	s := strings.ReplaceAll(completion, "\n", " ")
+	s := sanitizeForSpeech(completion)
+	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.TrimSpace(s)
 	sentences := strings.Split(s, ".")
 	var out []string
@@ -123,6 +130,35 @@ func (a *App) optimizeForVoice(completion string) string {
 		return s
 	}
 	return strings.Join(out, ". ") + "."
+}
+
+// sanitizeForSpeech strips markdown and HTML so the TTS engine reads words
+// instead of spelling out tags and angle brackets. It also drops URLs and
+// code fences, which are meaningless when spoken aloud.
+func sanitizeForSpeech(s string) string {
+	// Remove fenced code blocks entirely.
+	re := regexp.MustCompile("(?s)```.*?```")
+	s = re.ReplaceAllString(s, "")
+	re = regexp.MustCompile("(?s)~~~.*?~~~")
+	s = re.ReplaceAllString(s, "")
+	// Remove inline code spans and markdown links, keeping link text.
+	re = regexp.MustCompile("`[^`]*`")
+	s = re.ReplaceAllString(s, "")
+	re = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	s = re.ReplaceAllString(s, "$1")
+	// Strip remaining markdown emphasis/heading markers and HTML tags.
+	re = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
+	s = re.ReplaceAllString(s, "")
+	for _, c := range []string{"**", "__", "##", "#", "*", "_", ">"} {
+		s = strings.ReplaceAll(s, c, "")
+	}
+	// Collapse URLs to nothing (spoken links are noise).
+	re = regexp.MustCompile(`https?://\S+`)
+	s = re.ReplaceAllString(s, "")
+	// Collapse runs of whitespace.
+	re = regexp.MustCompile(`\s+`)
+	s = re.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
 }
 
 // nativeSpeechScript speaks one utterance, or lists installed voices when
@@ -228,11 +264,21 @@ func (a *App) speak(text string) {
 	}
 	a.stopTTS()
 
-	args := []string{}
-	if voiceName != "" {
-		args = append(args, "-v", voiceName)
+	var args []string
+	if bin == "termux-tts-speak" {
+		// termux-tts-speak -l <lang> -n <engine> -p <pitch> -r <rate> <text>.
+		// VoiceName, when set, holds the engine id (e.g. com.google.android.tts).
+		if voiceName != "" {
+			args = append(args, "-n", voiceName)
+		}
+		args = append(args, text)
+	} else {
+		args = []string{}
+		if voiceName != "" {
+			args = append(args, "-v", voiceName)
+		}
+		args = append(args, text)
 	}
-	args = append(args, text)
 	cmd := exec.Command(bin, args...)
 	a.voice.mu.Lock()
 	a.voice.ttsCmd = cmd

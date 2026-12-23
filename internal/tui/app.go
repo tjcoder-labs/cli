@@ -2803,6 +2803,11 @@ func (a *App) openConfigModal() {
 		}
 	})
 
+	// --- Voice auto-submit ---
+	form.AddCheckbox("Auto-send each dictation", !work.VoiceNoAutoSubmit, func(checked bool) {
+		work.VoiceNoAutoSubmit = !checked
+	})
+
 	// --- Voice name (macOS say voice) ---
 	//
 	// Building this list shells out to `swift`, which can take seconds, so it

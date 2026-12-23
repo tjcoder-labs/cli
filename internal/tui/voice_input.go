@@ -157,13 +157,21 @@ func (a *App) handleVoiceCommand(parts []string) {
 
 func (a *App) startVoiceInput() {
 	if runtime.GOOS != "darwin" {
-		a.appendActivity("Voice input currently requires macOS speech recognition")
+		if _, err := exec.LookPath("termux-speech-to-text"); err != nil {
+			a.appendActivity("Voice input currently requires macOS speech recognition or Termux (termux-api)")
+			return
+		}
+		a.beginListening()
 		return
 	}
 	if _, err := exec.LookPath("swift"); err != nil {
 		a.appendActivity("Voice input requires Swift (install Xcode or Command Line Tools)")
 		return
 	}
+	a.beginListening()
+}
+
+func (a *App) beginListening() {
 	a.voice.mu.Lock()
 	if a.voice.Listening {
 		a.voice.mu.Unlock()
@@ -212,41 +220,153 @@ func (a *App) setVoicePlaceholder() {
 
 func (a *App) captureVoiceInput() {
 	defer a.stopVoiceInput(false)
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	// No hard deadline: the recognizer loop should stay live until the user
+	// runs /voice stop. That path cancels ctx through listenCancel.
+	ctx, cancel := context.WithCancel(context.Background())
 	a.voice.mu.Lock()
 	a.voice.listenCancel = cancel
 	a.voice.mu.Unlock()
 	defer cancel()
-	exe, err := voiceRecognizerExecutable(ctx)
-	if err != nil {
-		a.postUI(func() { a.appendActivity("Voice input unavailable: " + err.Error()) })
-		return
+
+	// On Termux the Android recognizer ends on the first silence gap, which
+	// drops the mic mid-thought. Loop so the microphone stays on across
+	// pauses until /voice stop cancels the context.
+	var accumulated string
+	for {
+		// Never capture while the agent's reply is being spoken, or the
+		// recognizer re-transcribes our own TTS as user speech (echo loop).
+		if !waitUntilQuiet(ctx, a) {
+			return
+		}
+		text, err := a.captureOne(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return // cancelled by /voice stop
+			}
+			a.postUI(func() { a.appendActivity("Voice input failed: " + err.Error()) })
+			return
+		}
+		if text == "" {
+			if ctx.Err() != nil {
+				return
+			}
+			continue // brief silence; keep the mic hot
+		}
+		// Each pass can re-finalize a tail the recognizer already reported,
+		// producing overlapping duplicates ("hello testing" then "testing one
+		// two"). Trim any leading overlap with the accumulated tail before
+		// appending the genuinely new words.
+		text = trimOverlap(accumulated, text)
+		if text == "" {
+			continue
+		}
+		// The moment a real fragment is heard, stop the agent's spoken reply
+		// so the user can talk over it without waiting for Esc.
+		a.stopTTS()
+		if accumulated != "" {
+			accumulated += " "
+		}
+		accumulated += text
+		a.postUI(func() {
+			if !a.config.VoiceNoAutoSubmit {
+				// Send this fragment as its own message immediately (default).
+				a.input.SetText(text)
+				a.appendActivity("Heard: " + firstLine(text))
+				a.submit()
+			} else {
+				a.input.SetText(accumulated)
+				a.tv.SetFocus(a.input)
+				a.appendActivity("Heard: " + firstLine(text))
+			}
+		})
 	}
-	cmd := exec.CommandContext(ctx, exe, "30")
+}
+
+// waitUntilQuiet blocks until the agent is no longer speaking, polling so a
+// /voice stop (ctx cancel) interrupts promptly. Returns false when ctx is
+// cancelled. This keeps the mic from swallowing the agent's own TTS.
+func waitUntilQuiet(ctx context.Context, a *App) bool {
+	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		a.voice.mu.Lock()
+		speaking := a.voice.Speaking
+		a.voice.mu.Unlock()
+		if !speaking {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+// trimOverlap removes the leading words of next that already appear as a
+// trailing run of prev. Returns the new suffix to append, or "" if next is
+// entirely contained in prev's tail.
+func trimOverlap(prev, next string) string {
+	if prev == "" {
+		return next
+	}
+	pw := strings.Fields(prev)
+	nw := strings.Fields(next)
+	if len(nw) == 0 {
+		return ""
+	}
+	// Find the longest suffix of prev that is a prefix of next.
+	overlap := 0
+	max := len(pw)
+	if len(nw) < max {
+		max = len(nw)
+	}
+	for i := 1; i <= max; i++ {
+		if joinWords(pw[len(pw)-i:]) == joinWords(nw[:i]) {
+			overlap = i
+		}
+	}
+	return joinWords(nw[overlap:])
+}
+
+func joinWords(w []string) string {
+	return strings.Join(w, " ")
+}
+
+// captureOne runs a single recognizer pass and returns the transcript.
+func (a *App) captureOne(ctx context.Context) (string, error) {
+	var cmd *exec.Cmd
+	if runtime.GOOS != "darwin" {
+		cmd = exec.CommandContext(ctx, "termux-speech-to-text")
+	} else {
+		exe, err := voiceRecognizerExecutable(ctx)
+		if err != nil {
+			return "", err
+		}
+		cmd = exec.CommandContext(ctx, exe, "30")
+	}
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err = cmd.Run()
+	err := cmd.Run()
 	text := strings.TrimSpace(stdout.String())
 	diagnostic := strings.TrimSpace(stderr.String())
+	// termux-speech-to-text emits "ERROR: ERROR_NO_MATCH" (on stdout) when it
+	// hears nothing; treat it as silence rather than a transcript.
+	if strings.Contains(text, "ERROR_NO_MATCH") {
+		text = ""
+	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", err
+		}
 		if text != "" {
 			diagnostic += "\n" + text
 		}
-		a.postUI(func() { a.appendActivity("Voice input failed: " + firstLine(diagnostic)) })
-		return
+		return "", fmt.Errorf("%s", firstLine(diagnostic))
 	}
-	if text != "" {
-		a.postUI(func() {
-			a.input.SetText(text)
-			a.tv.SetFocus(a.input)
-			a.appendActivity("Transcribed speech into the input field; review and press Enter")
-		})
-	} else {
-		a.postUI(func() {
-			a.appendActivity("Voice input finished without a transcript; check microphone input and try again")
-		})
-	}
+	return text, nil
 }
 
 // voiceRecognizerExecutable compiles the small native helper on demand.

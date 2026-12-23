@@ -3,6 +3,46 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.325",
+      "date": "2026-12-22",
+      "title": "Voice works on Termux, and sounds natural",
+      "summary": "/voice listen now transcribes speech on Android through Termux, spoken replies use the Android voice instead of espeak, you can talk over a reply to stop it, and the voice no longer echoes itself or reads out markdown.",
+      "changes": {
+        "added": [
+          {
+            "text": "/voice listen works on Termux, using the phone's speech recognizer through termux-speech-to-text.",
+            "details": "Requires the Termux:API app. The microphone stays on across pauses until /voice stop, adding each fragment to the input field."
+          },
+          {
+            "text": "Spoken replies on Termux use the Android TTS engine, a natural voice instead of espeak.",
+            "details": "termux-tts-speak is preferred when available. A configured voice name selects the TTS engine id."
+          },
+          {
+            "text": "Starting to speak stops the spoken reply, so you can talk over it without pressing Esc.",
+            "details": "The first recognized fragment during /voice listen cuts off any reply that is being spoken."
+          },
+          {
+            "text": "A new Auto-send each dictation setting in /config sends each transcribed fragment as its own message.",
+            "details": "Without it, fragments collect in the input field until you press Enter."
+          }
+        ],
+        "fixed": [
+          {
+            "text": "The microphone no longer picks up and re-transcribes the reply being spoken.",
+            "details": "Each recognition pass waits until speech has finished."
+          },
+          {
+            "text": "Spoken replies no longer read out markdown, HTML tags, code or links.",
+            "details": "They are stripped before the text reaches the TTS engine."
+          },
+          {
+            "text": "Pausing while dictating no longer resets or repeats the last words.",
+            "details": "Each fragment is added to what came before, and overlapping words are trimmed."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.311",
       "date": "2026-12-22",
       "title": "The tunnel bar tells you when your minutes are used up",
