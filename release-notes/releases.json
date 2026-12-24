@@ -3,6 +3,20 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.335",
+      "date": "2026-12-23",
+      "title": "Labelled tools",
+      "summary": "AI apps can tell which tools only read and which can change things.",
+      "changes": {
+        "added": [
+          {
+            "text": "Every tool a tunnel offers now has a readable name and says whether it only reads or can change things.",
+            "details": "Claude and ChatGPT use this to decide when to ask you first."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.334",
       "date": "2026-12-23",
       "title": "Heard on a silenced phone",

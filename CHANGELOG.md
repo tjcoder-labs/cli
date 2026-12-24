@@ -4,6 +4,15 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.335 — 2026-12-23
+
+**Labelled tools.** AI apps can tell which tools only read and which can change things.
+
+### Added
+
+- Every tool a tunnel offers now has a readable name and says whether it only reads or can change things.
+  Claude and ChatGPT use this to decide when to ask you first.
+
 ## 0.9.334 — 2026-12-23
 
 **Heard on a silenced phone.** On Android, spoken replies and announcements use the media volume.

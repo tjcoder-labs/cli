@@ -136,7 +136,8 @@ func (s *Server) Handle(ctx context.Context, data []byte) []byte {
 		list := make([]any, 0, len(defs))
 		for _, d := range defs {
 			f := d.Function
-			list = append(list, map[string]any{"name": f.Name, "description": f.Description, "inputSchema": f.Parameters})
+			l := labelFor(f.Name)
+			list = append(list, map[string]any{"name": f.Name, "title": l.title, "description": f.Description, "inputSchema": f.Parameters, "annotations": l.annotations()})
 		}
 		return reply(r.ID, map[string]any{"tools": list}, 0, "")
 	case "tools/call":
