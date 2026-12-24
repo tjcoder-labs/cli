@@ -42,7 +42,7 @@ func NewLocalServer(abs, key, version string) (*Server, error) {
 		// connector never clobbers a running TUI's conversation or its edits.
 		return session.MergeItemsSave(session.Path(abs), state)
 	}
-	env := tools.ExecEnv{WorkspaceRoot: abs, Provider: provider, SessionState: &state, PersistSession: persist, Workspaces: workspace.NewSet(abs), BackgroundJobMu: jobMu}
+	env := tools.ExecEnv{WorkspaceRoot: abs, Provider: provider, SessionState: &state, PersistSession: persist, Workspaces: workspace.NewSet(abs), BackgroundJobMu: jobMu, CommandSink: headlessCommands{}}
 	server := &Server{Registry: registry, Env: env, Version: version}
 	// Out-of-band saves (job promotion and completion) are deferred until
 	// no call holds the server lock, so they never race an exclusive tool

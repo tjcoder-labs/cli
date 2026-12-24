@@ -25,6 +25,7 @@ import (
 	ctxpkg "github.com/tjcoder-labs/cli/internal/context"
 	"github.com/tjcoder-labs/cli/internal/convsync"
 	"github.com/tjcoder-labs/cli/internal/mcp"
+	"github.com/tjcoder-labs/cli/internal/mcpserver"
 	"github.com/tjcoder-labs/cli/internal/memories"
 	"github.com/tjcoder-labs/cli/internal/providers"
 	"github.com/tjcoder-labs/cli/internal/render"
@@ -233,6 +234,7 @@ var slashCommands = []slashCommand{
 	{"clear", "Clear the session"},
 	{"compact", "Summarize the transcript to free context"},
 	{"quit", "Quit"},
+	{"rename", "Name this computer for MCP tunnels: /rename <name>"},
 	{"whatsnew", "Show the release notes for this version"},
 	{"upgrade", "Open your MCP tunnel plans to upgrade (F9 with a tunnel open)"},
 	{"trigger", "Trigger an event"},
@@ -267,7 +269,11 @@ var slashCommands = []slashCommand{
 }
 
 type App struct {
-	tv *tview.Application
+	// activityCapture, when set, collects activity lines written while a
+	// tool-invoked slash command runs. UI goroutine only.
+	activityCapture *strings.Builder
+	slashUnknown    bool
+	tv              *tview.Application
 	// running is true between App.Run() entering tv.Run() and
 	// tv.Run() returning. It gates which goroutine is allowed to
 	// touch tview primitives that the event loop owns (focus,
@@ -2472,6 +2478,12 @@ func (a *App) handleSlashCommand(cmd string) {
 		go a.runUpdate(parts)
 	case "reinvoke":
 		a.runReinvoke(parts)
+	case "rename":
+		msg, err := mcpserver.RenameCommand(slashRest(cmd, parts[0]))
+		if err != nil {
+			msg = "Rename failed: " + err.Error()
+		}
+		a.appendActivity(tview.Escape(msg))
 	case "quit":
 		a.tv.Stop()
 	case "whatsnew":
@@ -2539,6 +2551,7 @@ func (a *App) handleSlashCommand(cmd string) {
 	case "use":
 		a.handleUseCommand(commandArgs(cmd))
 	default:
+		a.slashUnknown = true
 		a.appendActivity(fmt.Sprintf("Unknown command: /%s. Type /help for the command reference.", command))
 	}
 }
@@ -2553,6 +2566,7 @@ func (a *App) showHelp() {
 		"  /clear                clear the session     /compact    free context\n" +
 		"  /reinvoke             relaunch, no build    /reinvoke build [path]  build from source, then relaunch\n" +
 		"  /scroll up|down [n]   scroll the transcript /quit       quit\n" +
+		"  /rename <name>        name this computer for MCP tunnels\n" +
 		"\n" +
 		"Work\n" +
 		"  /task                 create a task         /tasks      toggle tasks\n" +
@@ -2606,13 +2620,57 @@ func (a *App) showHelp() {
 // queued in order behind earlier runner events and waited for. Slash
 // handlers may themselves post (e.g. /telemetry → Record); those run
 // inline on the event loop, so this can no longer deadlock.
-func (a *App) InvokeCLICommand(command string) error {
+// It returns the text the command wrote to the activity pane, and an error
+// for a command that does not exist.
+func (a *App) InvokeCLICommand(command string) (string, error) {
+	var output string
+	var err error
 	a.postUIWait(func() {
 		a.slashFromAgent = true
-		defer func() { a.slashFromAgent = false }()
+		var captured strings.Builder
+		previous := a.activityCapture
+		a.activityCapture = &captured
+		a.slashUnknown = false
+		defer func() {
+			a.slashFromAgent = false
+			a.activityCapture = previous
+		}()
 		a.handleSlashCommand("/" + command)
+		output = captured.String()
+		if a.slashUnknown {
+			err = fmt.Errorf("unknown command: /%s", command)
+		}
 	})
-	return nil
+	return output, err
+}
+
+// remoteSlashCommands are the slash commands an MCP consumer may run in the
+// session. The value says whether arguments are accepted. Anything that quits,
+// signs out, discards history, changes connections or runs a shell command is
+// left out.
+var remoteSlashCommands = map[string]bool{
+	"help": false, "?": false, "about": false, "agentinfo": false,
+	"agent": false, "model": true, "tools": false, "usage": false,
+	"balance": false, "tasks": false, "reminders": false, "memories": false,
+	"articles": false, "activity": false, "test": false, "scroll": true,
+	"canvas": true, "code": true, "reference": true, "whatsnew": false,
+	"config": false, "environment": false, "env": false, "providers": false,
+	"mcp": false, "dirs": false, "workspaces": false, "rename": true,
+}
+
+// remoteCommandSink applies remoteSlashCommands to calls from an MCP consumer.
+type remoteCommandSink struct{ app *App }
+
+func (s remoteCommandSink) InvokeCLICommand(command string) (string, error) {
+	parts := strings.Fields(strings.TrimPrefix(command, "/"))
+	if len(parts) == 0 {
+		return "", fmt.Errorf("command is required")
+	}
+	takesArgs, ok := remoteSlashCommands[strings.ToLower(parts[0])]
+	if !ok || (len(parts) > 1 && !takesArgs) {
+		return "", fmt.Errorf("/%s is not available to remote callers; run it in the session itself", strings.Join(parts, " "))
+	}
+	return s.app.InvokeCLICommand(strings.Join(parts, " "))
 }
 
 func (a *App) openTriggerModal() {
@@ -4930,6 +4988,10 @@ func (a *App) appendActivity(line string) {
 	stamp := formatTimestamp(time.Now())
 	entry := fmt.Sprintf("["+a.palette.HexFaint+"]%s[-] %s\n", stamp, line)
 	a.activityLog.WriteString(entry)
+	if a.activityCapture != nil {
+		plain := tview.NewTextView().SetDynamicColors(true).SetText(line).GetText(true)
+		a.activityCapture.WriteString(strings.TrimRight(plain, "\n") + "\n")
+	}
 	// Only touch the shared TextView when the activity stream actually
 	// owns it. While the canvas (or articles) is showing, writing here
 	// would splice log lines into the rendered file.

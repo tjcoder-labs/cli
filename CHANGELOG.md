@@ -4,6 +4,22 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.340 — 2026-12-24
+
+**Rename from the session.** Name a computer with /rename, with safer slash commands over MCP.
+
+### Added
+
+- /rename &lt;name&gt; names this computer for MCP tunnels. On a headless tunnel an MCP consumer can run it too.
+
+### Changed
+
+- Slash commands run by a tool return what they printed, and unknown commands fail.
+
+### Fixed
+
+- MCP consumers can no longer quit, sign out, clear history or run a shell command through slash commands, and specialists no longer get tools switched off in /tools.
+
 ## 0.9.339 — 2026-12-24
 
 **Switched-off tools stay off.** A tool you uncheck in /tools is no longer offered over MCP.

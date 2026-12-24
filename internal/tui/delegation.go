@@ -46,7 +46,7 @@ func (r *specialistDelegationRunner) RunDelegation(ctx context.Context, state *s
 		SessionState: state, Sudo: r.env.Sudo, Workspaces: r.env.Workspaces,
 		PersistSession: func() error { return nil },
 	}
-	return runner.Run(ctx, history, prompt, specialist, model, specialist.ToolNames, func(ev tooling.Event) {
+	return runner.Run(ctx, history, prompt, specialist, model, r.app.withoutSwitchedOff(specialist.ToolNames), func(ev tooling.Event) {
 		switch ev.Type {
 		case tooling.EventToolStart:
 			r.app.postUI(func() { r.app.appendActivity("Ergo → " + specialist.Name + ": " + ev.ToolName + " " + ev.Text) })
@@ -60,6 +60,20 @@ func newSpecialistDelegationRunner(app *App) tools.DelegationProviderFactory {
 	return func(_ context.Context, env tools.ExecEnv, _ agent.Config) tools.DelegationRunner {
 		return &specialistDelegationRunner{app: app, env: env, root: env.WorkspaceRoot}
 	}
+}
+
+// withoutSwitchedOff drops tools turned off in /tools, so a specialist cannot
+// be used to reach them.
+func (a *App) withoutSwitchedOff(names []string) []string {
+	a.enabledMu.RLock()
+	defer a.enabledMu.RUnlock()
+	kept := make([]string, 0, len(names))
+	for _, name := range names {
+		if !a.disabledTools[name] {
+			kept = append(kept, name)
+		}
+	}
+	return kept
 }
 
 func (a *App) manageItemsFor(state *session.State, root string) *tools.ManageItems {

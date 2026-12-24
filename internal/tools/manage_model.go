@@ -131,7 +131,7 @@ func (manageModelTool) Execute(ctx context.Context, args json.RawMessage, env Ex
 	// fall back to mutating the session state directly.
 	if params.Persist {
 		if sink := env.CLICommandSink(); sink != nil && targetModel != "" && targetModel != currentModel {
-			if err := sink.InvokeCLICommand("model " + targetModel); err != nil {
+			if _, err := sink.InvokeCLICommand("model " + targetModel); err != nil {
 				return Result{}, fmt.Errorf("failed to switch model: %w", err)
 			}
 		} else if env.SessionState != nil {

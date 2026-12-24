@@ -223,7 +223,7 @@ func TestPromptFocus_CtrlUReachesCardTextEntry(t *testing.T) {
 func TestPromptFocus_AgentPaneClosesForCard(t *testing.T) {
 	noArmDelay(t)
 	a, _ := startSimApp(t)
-	if err := a.InvokeCLICommand("config"); err != nil {
+	if _, err := a.InvokeCLICommand("config"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a, "pane open", func() bool { return a.leftPane != nil && a.leftPaneByAgent })

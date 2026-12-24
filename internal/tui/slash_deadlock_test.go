@@ -147,7 +147,10 @@ func TestSlashCommandInsideQueuedUpdate(t *testing.T) {
 	waitForText(t, a, "Telemetry off.", transcript)
 
 	errc := make(chan error, 1)
-	go func() { errc <- a.InvokeCLICommand("telemetry on") }()
+	go func() {
+		_, err := a.InvokeCLICommand("telemetry on")
+		errc <- err
+	}()
 	select {
 	case err := <-errc:
 		if err != nil {

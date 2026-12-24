@@ -30,7 +30,7 @@ func TestSlashModeForEveryCommand(t *testing.T) {
 		"workspaces": slashImmediate, "nosuchcommand": slashImmediate, "usage": slashImmediate,
 		"capture": slashImmediate, "screenshot": slashImmediate,
 		"ask": slashImmediate, "btw": slashImmediate,
-		"voice": slashImmediate,
+		"voice": slashImmediate, "rename": slashImmediate,
 
 		"clear": slashBlocked,
 

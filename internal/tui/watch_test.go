@@ -164,7 +164,7 @@ func TestWatchFromUIControlMarker(t *testing.T) {
 	a.handleEvent(tooling.Event{Type: tooling.EventToolResult, ToolName: "ui_control", Text: "panel:canvas:watch:hide"})
 	waitFor(t, a, "hidden", func() bool { return a.activePanel == "activity" })
 
-	if err := a.InvokeCLICommand("watch -n 1 echo tick"); err != nil {
+	if _, err := a.InvokeCLICommand("watch -n 1 echo tick"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a, "slash watch", func() bool { return a.watch.sess != nil && a.watch.sess.Options().Interval == time.Second })

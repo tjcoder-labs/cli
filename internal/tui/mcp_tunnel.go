@@ -536,6 +536,14 @@ func (a *App) mcpExposedTools() []string {
 	return names
 }
 
+// watchRunsCommand reports whether a ui_control call asks to run a command.
+func watchRunsCommand(args json.RawMessage) bool {
+	var req struct {
+		Command string `json:"command"`
+	}
+	return json.Unmarshal(args, &req) == nil && strings.TrimSpace(req.Command) != ""
+}
+
 // errMCPSessionBusy marks an interactive MCP call that must wait for the
 // session's running turn.
 var errMCPSessionBusy = errors.New("interactive session is busy")
@@ -558,6 +566,12 @@ func (r *interactiveMCPRegistry) run(ctx context.Context, name string, args json
 	// agent's turn (it did not ask for it): without AsyncResult the final
 	// result becomes a background_job notice the caller can poll.
 	v.env.AsyncResult = nil
+	// A consumer gets a restricted set of slash commands, and may not use a
+	// canvas watch to run a shell command while run_command is switched off.
+	v.env.CommandSink = remoteCommandSink{r.app}
+	if name == "ui_control" && watchRunsCommand(args) && !slices.Contains(r.app.mcpExposedTools(), "run_command") {
+		return tools.Result{}, fmt.Errorf("run_command is switched off in this session, so ui_control cannot run a command")
+	}
 	result, err := r.app.registry.Execute(ctx, name, args, v.env)
 	// Local sudo records stay in the TUI. Consumers receive command output or
 	// a denial, not whether approval was once-only or session-wide.
