@@ -67,6 +67,8 @@ func (a *App) loadSession() {
 		a.enabledMu.Unlock()
 	}
 
+	a.restoreDisabledTools(state)
+
 	a.history = append([]client.Message(nil), state.History...)
 	a.ctxUsage = client.ContextUsage{}
 	if state.ContextUsage != nil && state.ContextUsage.Messages == len(a.history) {
@@ -196,6 +198,7 @@ func (a *App) saveSession() error {
 		CurrentModel:      a.currentModel,
 		ToolMax:           a.sessionState.ToolMax,
 		EnabledTools:      a.enabledToolList(),
+		DisabledTools:     a.disabledToolList(),
 		History:           append([]client.Message(nil), a.history...),
 		ContextUsage:      a.sessionContextUsage(),
 		RefOrder:          append([]string(nil), a.refOrder...),

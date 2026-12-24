@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -362,11 +363,12 @@ type App struct {
 	previousAgentDefaultModel string   // tracks the last agent's default model so switching agents can swap models
 	models                    []client.ModelInfo
 	enabledTools              map[string]bool
-	enabledMu                 sync.RWMutex  // guards enabledTools; the runner reads it via LiveEnabledTools
-	livePrompt                *livePrompt   // mounted prompt card, UI goroutine only
-	liveCards                 []*livePrompt // every mounted card, oldest first (livePrompt is the last); UI goroutine only
-	burstTail                 keyBurst      // tail of a keystroke paste that finished a card
-	burstTailUntil            time.Time     // swallow burstTail keys until then; UI goroutine only
+	enabledMu                 sync.RWMutex    // guards enabledTools and disabledTools; the runner reads them via LiveEnabledTools
+	disabledTools             map[string]bool // switched off in /tools: off for every agent and MCP tunnel
+	livePrompt                *livePrompt     // mounted prompt card, UI goroutine only
+	liveCards                 []*livePrompt   // every mounted card, oldest first (livePrompt is the last); UI goroutine only
+	burstTail                 keyBurst        // tail of a keystroke paste that finished a card
+	burstTailUntil            time.Time       // swallow burstTail keys until then; UI goroutine only
 	history                   []client.Message
 	busy                      bool
 	lastInteractionAt         string   // completed assistant turn; UI goroutine only
@@ -5411,17 +5413,103 @@ func (a *App) enabledToolList() []string {
 	defer a.enabledMu.RUnlock()
 	names := make([]string, 0, len(a.enabledTools))
 	for _, name := range a.currentAgent.ToolNames {
-		if a.enabledTools[name] {
+		if a.enabledTools[name] && !a.disabledTools[name] {
 			names = append(names, name)
 		}
 	}
 	for _, name := range a.mcpToolNames() {
-		if on, set := a.enabledTools[name]; set && !on {
+		if on, set := a.enabledTools[name]; (set && !on) || a.disabledTools[name] {
 			continue
 		}
 		names = append(names, name)
 	}
 	return names
+}
+
+// toolRow is one /tools checkbox.
+type toolRow struct {
+	name           string
+	on, tunnelOnly bool
+}
+
+// toolRows lists every tool that can be switched off: the agent's own and
+// the mcp_* ones, then the rest of the registry, which only an MCP tunnel
+// offers.
+func (a *App) toolRows() []toolRow {
+	own := append(append([]string(nil), a.currentAgent.ToolNames...), a.mcpToolNames()...)
+	var registered []string
+	if a.registry != nil {
+		registered = a.registry.Names()
+	}
+	a.enabledMu.RLock()
+	defer a.enabledMu.RUnlock()
+	rows := make([]toolRow, 0, len(own)+len(registered))
+	for _, name := range own {
+		on, set := a.enabledTools[name]
+		if strings.HasPrefix(name, "mcp_") && !set {
+			on = true
+		}
+		rows = append(rows, toolRow{name: name, on: on && !a.disabledTools[name]})
+	}
+	for _, name := range registered {
+		if !slices.Contains(own, name) {
+			rows = append(rows, toolRow{name: name, on: !a.disabledTools[name], tunnelOnly: true})
+		}
+	}
+	return rows
+}
+
+// setToolOn records a /tools choice. Off sticks across agents, restarts and
+// MCP tunnels until the user checks the tool again.
+func (a *App) setToolOn(name string, on bool) {
+	own := slices.Contains(a.currentAgent.ToolNames, name) || strings.HasPrefix(name, "mcp_")
+	a.enabledMu.Lock()
+	defer a.enabledMu.Unlock()
+	if a.disabledTools == nil {
+		a.disabledTools = map[string]bool{}
+	}
+	if on {
+		delete(a.disabledTools, name)
+	} else {
+		a.disabledTools[name] = true
+	}
+	if own {
+		if a.enabledTools == nil {
+			a.enabledTools = map[string]bool{}
+		}
+		a.enabledTools[name] = on
+	}
+}
+
+// disabledToolList is the switched-off set, sorted and never nil.
+func (a *App) disabledToolList() []string {
+	a.enabledMu.RLock()
+	defer a.enabledMu.RUnlock()
+	names := make([]string, 0, len(a.disabledTools))
+	for name := range a.disabledTools {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// restoreDisabledTools reloads the switched-off set. A session saved before
+// it was recorded counts the agent's unchecked tools as switched off.
+func (a *App) restoreDisabledTools(state session.State) {
+	off := map[string]bool{}
+	for _, name := range state.DisabledTools {
+		off[name] = true
+	}
+	if state.DisabledTools == nil && len(state.EnabledTools) > 0 && state.CurrentAgent == a.currentAgent.Name {
+		for _, name := range a.currentAgent.ToolNames {
+			if name != "announce" && !slices.Contains(state.EnabledTools, name) {
+				off[name] = true
+			}
+		}
+	}
+	a.enabledMu.Lock()
+	defer a.enabledMu.Unlock()
+	a.disabledTools = off
 }
 
 // mcpToolNames lists registered mcp_* tools in sorted order.
@@ -5685,24 +5773,17 @@ func (a *App) openToolModal() {
 	var rebuild func()
 	rebuild = func() {
 		list.Clear()
-		all := append(append([]string(nil), a.currentAgent.ToolNames...), a.mcpToolNames()...)
-		for _, name := range all {
-			toolName := name
-			isMCP := strings.HasPrefix(toolName, "mcp_")
-			a.enabledMu.RLock()
-			on, set := a.enabledTools[toolName]
-			a.enabledMu.RUnlock()
-			if isMCP && !set {
-				on = true
+		for _, row := range a.toolRows() {
+			label := "[ ] "
+			if row.on {
+				label = "[x] "
 			}
-			prefix := "[ ]"
-			if on {
-				prefix = "[x]"
+			label += row.name
+			if row.tunnelOnly {
+				label += "  (MCP tunnel only)"
 			}
-			list.AddItem(prefix+" "+toolName, "", 0, func() {
-				a.enabledMu.Lock()
-				a.enabledTools[toolName] = !on
-				a.enabledMu.Unlock()
+			list.AddItem(label, "", 0, func() {
+				a.setToolOn(row.name, !row.on)
 				rebuild()
 				a.appendActivity("Enabled tools: " + strings.Join(a.enabledToolList(), ", "))
 				a.saveSession()

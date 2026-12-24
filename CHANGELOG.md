@@ -4,6 +4,14 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.339 — 2026-12-24
+
+**Switched-off tools stay off.** A tool you uncheck in /tools is no longer offered over MCP.
+
+### Fixed
+
+- MCP tunnels no longer list or run tools switched off in /tools. The choice now holds across agent switches and restarts, and /tools shows the tunnel-only tools too.
+
 ## 0.9.338 — 2026-12-24
 
 **Two identical phones stay apart.** Each install keeps its own computer name.

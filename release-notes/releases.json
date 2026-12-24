@@ -2,6 +2,7 @@
   "$schema": "./schema.json",
   "schema_version": 1,
   "releases": [
+    {"version": "0.9.339", "date": "2026-12-24", "title": "Switched-off tools stay off.", "summary": "A tool you uncheck in /tools is no longer offered over MCP.", "changes": {"fixed": [{"text": "MCP tunnels no longer list or run tools switched off in /tools. The choice now holds across agent switches and restarts, and /tools shows the tunnel-only tools too."}]}},
     {"version": "0.9.338", "date": "2026-12-24", "title": "Two identical phones stay apart.", "summary": "Each install keeps its own computer name.", "changes": {"fixed": [{"text": "Two devices of the same model no longer share one name in the connector. The tunnel now sends a hashed install id."}]}},
     {
       "version": "0.9.337",

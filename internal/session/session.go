@@ -118,12 +118,15 @@ type State struct {
 	CurrentAgent string `json:"current_agent"`
 	CurrentModel string `json:"current_model"`
 	// Persisted model management settings
-	ThinkMode    string           `json:"think_mode,omitempty"` // on|off|auto
-	AutoTier     bool             `json:"auto_tier,omitempty"`  // let gateway pick best tier
-	ToolMax      int              `json:"tool_max,omitempty"`
-	EnabledTools []string         `json:"enabled_tools"`
-	History      []client.Message `json:"history"`
-	ContextInfo  string           `json:"context_info,omitempty"` // legacy; read-only
+	ThinkMode    string   `json:"think_mode,omitempty"` // on|off|auto
+	AutoTier     bool     `json:"auto_tier,omitempty"`  // let gateway pick best tier
+	ToolMax      int      `json:"tool_max,omitempty"`
+	EnabledTools []string `json:"enabled_tools"`
+	// DisabledTools are the tools switched off in /tools. nil means a
+	// session saved before they were recorded.
+	DisabledTools []string         `json:"disabled_tools"`
+	History       []client.Message `json:"history"`
+	ContextInfo   string           `json:"context_info,omitempty"` // legacy; read-only
 	// ContextUsage is the last context reading for History.
 	ContextUsage *client.ContextUsage `json:"context_usage,omitempty"`
 	RefOrder     []string             `json:"ref_order,omitempty"`
@@ -201,6 +204,7 @@ func LoadFile(path string) (State, bool, error) {
 		CurrentModel      string               `json:"current_model"`
 		ToolMax           int                  `json:"tool_max,omitempty"`
 		EnabledTools      []string             `json:"enabled_tools"`
+		DisabledTools     []string             `json:"disabled_tools"`
 		History           []client.Message     `json:"history"`
 		ContextInfo       string               `json:"context_info,omitempty"`
 		ContextUsage      *client.ContextUsage `json:"context_usage,omitempty"`
@@ -227,6 +231,7 @@ func LoadFile(path string) (State, bool, error) {
 	state.CurrentModel = raw.CurrentModel
 	state.ToolMax = raw.ToolMax
 	state.EnabledTools = raw.EnabledTools
+	state.DisabledTools = raw.DisabledTools
 	state.History = raw.History
 	state.ContextInfo = raw.ContextInfo
 	state.ContextUsage = raw.ContextUsage

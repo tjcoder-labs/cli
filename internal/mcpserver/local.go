@@ -26,6 +26,10 @@ func NewLocalServer(abs, key, version string) (*Server, error) {
 	track.Register(tracking.NewMemoryTracker())
 	track.Register(tracking.NewReminderTracker(abs))
 	registry.RegisterTool(tools.ManageItemsBridge{Impl: tools.NewManageItems(track, &state).WithSessionPath(session.Path(abs))})
+	// Tools switched off in /tools for this workspace stay off here too.
+	for _, name := range state.DisabledTools {
+		registry.UnregisterTool(name)
+	}
 	// Concurrent tools and promoted jobs' completion goroutines touch
 	// state.BackgroundJobs and state.History under jobMu, so the snapshot
 	// is taken under it too. No caller holds jobMu while persisting.

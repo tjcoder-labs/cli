@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -421,7 +422,7 @@ func (r *interactiveMCPRegistry) onUI(fn func()) bool {
 func (r *interactiveMCPRegistry) Names() []string {
 	// Buffered replies avoid races if cancellation wins while a UI closure runs.
 	out := make(chan []string, 1)
-	r.onUI(func() { out <- r.app.registry.Names() })
+	r.onUI(func() { out <- r.app.mcpExposedTools() })
 	select {
 	case names := <-out:
 		return names
@@ -452,6 +453,12 @@ func (r *interactiveMCPRegistry) Execute(ctx context.Context, name string, args 
 		r.app.postUI(func() {
 			if ctx.Err() != nil || r.ctx.Err() != nil {
 				out <- reservation{err: context.Canceled}
+				return
+			}
+			// Checked here too: the user may switch a tool off after the
+			// consumer listed it, or while this call waits for the turn.
+			if !slices.Contains(r.app.mcpExposedTools(), name) {
+				out <- reservation{err: fmt.Errorf("tool %q is switched off in this session", name)}
 				return
 			}
 			// Interactive tools (ask_user, sudo-bearing run_command, etc.) must
@@ -509,6 +516,24 @@ func (r *interactiveMCPRegistry) Execute(ctx context.Context, name string, args 
 		}
 		return r.run(ctx, name, args, v.env, v.interactive)
 	}
+}
+
+// mcpExposedTools is what an interactive tunnel offers: every registered
+// tool except those switched off in /tools, which are neither listed nor
+// callable.
+func (a *App) mcpExposedTools() []string {
+	registered := a.registry.Names()
+	a.enabledMu.RLock()
+	defer a.enabledMu.RUnlock()
+	names := make([]string, 0, len(registered))
+	for _, name := range registered {
+		on, set := a.enabledTools[name]
+		if a.disabledTools[name] || (strings.HasPrefix(name, "mcp_") && set && !on) {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // errMCPSessionBusy marks an interactive MCP call that must wait for the
