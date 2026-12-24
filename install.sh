@@ -141,9 +141,27 @@ clone_source() {
   else
     log "cloning $repo_url"
   fi
-  git clone --depth 1 "$repo_url" "$destdir" >/dev/null 2>&1 \
-    || die "failed to clone $repo_url"
+  local reason
+  if ! reason=$(git clone --depth 1 "$repo_url" "$destdir" 2>&1); then
+    warn "git could not clone $repo_url:"
+    printf '%s\n' "$reason" >&2
+    if is_termux_env; then
+      warn "on Termux, 'pkg upgrade -y' usually fixes a broken git"
+    fi
+    warn "downloading the source archive instead"
+    download_source "$tmpdir" "$destdir" \
+      || die "could not download the source from $REPO (see the errors above)"
+  fi
   echo "$destdir"
+}
+
+# The default branch as an archive: needs only curl and tar, not a working git.
+download_source() {
+  local tmpdir="$1" destdir="$2"
+  rm -rf "$destdir"
+  mkdir -p "$destdir"
+  curl -fsSL -o "$tmpdir/src.tar.gz" "https://github.com/${REPO}/archive/HEAD.tar.gz" \
+    && tar -xzf "$tmpdir/src.tar.gz" -C "$destdir" --strip-components=1
 }
 
 # --- build from source ----------------------------------------------------
