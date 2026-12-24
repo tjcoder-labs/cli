@@ -3,6 +3,23 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.336",
+      "date": "2026-12-23",
+      "title": "Connect a computer in one command",
+      "summary": "Copy one command from the TJ Coder connect page to install the CLI, sign in and open a tunnel.",
+      "changes": {
+        "added": [
+          {
+            "text": "coder mcp tunnel --code signs this computer in with a one-time code from the connect page, then opens the tunnel.",
+            "details": "It names the account and asks before connecting."
+          },
+          {
+            "text": "The one-line installer accepts --code too, and goes straight into the tunnel when it finishes."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.335",
       "date": "2026-12-23",
       "title": "Labelled tools",

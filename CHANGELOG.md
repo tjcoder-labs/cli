@@ -4,6 +4,16 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.336 — 2026-12-23
+
+**Connect a computer in one command.** Copy one command from the TJ Coder connect page to install the CLI, sign in and open a tunnel.
+
+### Added
+
+- coder mcp tunnel --code signs this computer in with a one-time code from the connect page, then opens the tunnel.
+  It names the account and asks before connecting.
+- The one-line installer accepts --code too, and goes straight into the tunnel when it finishes.
+
 ## 0.9.335 — 2026-12-23
 
 **Labelled tools.** AI apps can tell which tools only read and which can change things.

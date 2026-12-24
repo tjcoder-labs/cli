@@ -283,6 +283,40 @@ func (c *DeviceClient) Wait(ctx context.Context, start *DeviceStart, onStatus fu
 	}
 }
 
+// ErrSetupCode means a one-time setup code was already used, expired or mistyped.
+var ErrSetupCode = errors.New("this setup code has expired or was already used; get a new command from the page you copied it from")
+
+// Redeem swaps a one-time setup code (created by a signed-in web page, already
+// approved there) for a key. Unlike Wait it never waits for approval.
+func (c *DeviceClient) Redeem(ctx context.Context, code string) (*DeviceResult, error) {
+	code = strings.TrimSpace(code)
+	if !strings.HasPrefix(code, "edc_") || len(code) < 16 || len(code) > 200 {
+		return nil, ErrSetupCode
+	}
+	for attempt := 0; ; attempt++ {
+		pr, err := c.pollOnce(ctx, code)
+		if err == nil && pr.Status == "success" && pr.APIKey != "" {
+			res := pr.DeviceResult
+			return &res, nil
+		}
+		var fatal *fatalPollError
+		switch {
+		case errors.As(err, &fatal):
+			return nil, fatal.error
+		case err == nil && pr.Status != "slow_down":
+			return nil, ErrSetupCode
+		case attempt >= 3 && err != nil:
+			return nil, fmt.Errorf("could not reach TJ Coder to sign you in: %w", err)
+		case attempt >= 3:
+			return nil, fmt.Errorf("could not sign you in right now; wait a minute and run the command again")
+		}
+		// Longer than the server's poll interval, so a retry is not refused.
+		if err := c.sleep(ctx, time.Duration(6+5*attempt)*time.Second); err != nil {
+			return nil, err
+		}
+	}
+}
+
 // Logout revokes key server-side. A 401/403 (already revoked/expired) counts
 // as success; network errors are returned so the caller can warn that the
 // key may still be live remotely.

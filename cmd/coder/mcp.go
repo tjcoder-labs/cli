@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -44,6 +45,7 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	showCommands := flags.Bool("show-commands", false, "print full commands and argument values in the activity log (secret-looking values still redacted); also CODER_MCP_SHOW_COMMANDS=1")
 	save := flags.Bool("save", false, "persist the RelayToken and detach (not revoke) on exit, so a later --save run reattaches to the same URL")
 	headless := flags.Bool("headless", false, "run the tunnel without the interactive TUI (activity on stderr; needs a prior /login). Automatic when there is no terminal")
+	code := flags.String("code", "", "one-time setup code from the TJ Coder connect page; signs this computer in before the tunnel opens")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return nil, nil
@@ -57,6 +59,9 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	if err != nil {
 		return nil, err
 	}
+	if *code != "" && (!tunnel || local) {
+		return nil, fmt.Errorf("--code works with coder mcp tunnel in a terminal")
+	}
 	abs, err := filepath.Abs(*root)
 	if err != nil {
 		return nil, err
@@ -67,6 +72,12 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("workspace must be a directory")
+	}
+	if *code != "" {
+		dc := &auth.DeviceClient{BaseURL: client.ErgoDefaultBaseURL, ClientName: "ergo-cli"}
+		if err := signInWithCode(context.Background(), dc, *code, os.Stdin, os.Stderr); err != nil {
+			return nil, err
+		}
 	}
 	if mcpWantsTUI(tunnel, local, *headless, term.IsTerminal(int(os.Stderr.Fd()))) {
 		return &mcpTUILaunch{workspaceRoot: abs, save: *save}, nil
@@ -192,6 +203,60 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	return nil, runErr
 }
 
+var errConnectDeclined = errors.New("not connected; nothing was changed on this computer")
+
+// signInWithCode redeems a setup code and saves the login. It names the
+// account and asks first: the command may have been sent by someone else, and
+// saying yes gives that account's AI apps access to this computer.
+func signInWithCode(ctx context.Context, dc *auth.DeviceClient, code string, in io.Reader, out io.Writer) error {
+	res, err := dc.Redeem(ctx, code)
+	if err != nil {
+		return err
+	}
+	discard := func(cause error) error {
+		if err := dc.Logout(ctx, res.APIKey); err != nil {
+			fmt.Fprintf(out, "The unused sign-in could not be cancelled (%v).\n", err)
+		}
+		return cause
+	}
+	fmt.Fprintf(out, "\nConnect this computer to the TJ Coder account %s?\nAI apps you allow on that account will be able to work on it. [Y/n] ", res.Email)
+	if !answerYes(in) {
+		return discard(errConnectDeclined)
+	}
+	if err := auth.SaveErgoToken(res.APIKey); err != nil {
+		return discard(fmt.Errorf("could not save the sign-in: %w", err))
+	}
+	_ = auth.SaveErgoIdentity(auth.Identity{Email: res.Email, Name: res.Name})
+	if auth.ResolveErgoToken() != res.APIKey {
+		return fmt.Errorf("signed in as %s, but ERGO_API_KEY is set to a different account; unset it, then run coder mcp tunnel", res.Email)
+	}
+	return nil
+}
+
+// answerYes reads one line a byte at a time, so nothing typed ahead for the
+// TUI is swallowed. Enter means yes; no input at all means no.
+func answerYes(in io.Reader) bool {
+	var line []byte
+	b := make([]byte, 1)
+	for len(line) < 64 {
+		n, err := in.Read(b)
+		if n == 1 {
+			if b[0] == '\n' || b[0] == '\r' {
+				break
+			}
+			line = append(line, b[0])
+		}
+		if err != nil {
+			if len(line) == 0 {
+				return false
+			}
+			break
+		}
+	}
+	a := strings.ToLower(strings.TrimSpace(string(line)))
+	return a == "" || a == "y" || a == "yes"
+}
+
 func savedFromPublication(p mcpserver.Publication) *tui.SavedMCPTunnel {
 	return &tui.SavedMCPTunnel{
 		SessionID:  p.ID,
@@ -303,7 +368,7 @@ func contains(s, sub string) bool {
 	return false
 }
 
-const mcpUsage = "Usage: coder mcp tunnel [--workspace-root DIR] [--save] [--headless] (public secret URL)\nOn a terminal, coder mcp tunnel opens the interactive TUI, signs you in if needed, then opens the tunnel; sudo uses the TUI approval gate. --headless (automatic with no terminal) runs it without the TUI, needs a prior /login, and runs with sudo denied.\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's outage grace, 30 minutes by default, and the link's lifetime). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
+const mcpUsage = "Usage: coder mcp tunnel [--code CODE] [--workspace-root DIR] [--save] [--headless] (public secret URL)\nOn a terminal, coder mcp tunnel opens the interactive TUI, signs you in if needed, then opens the tunnel; sudo uses the TUI approval gate. --headless (automatic with no terminal) runs it without the TUI, needs a prior /login, and runs with sudo denied.\n       coder mcp --stdio [--workspace-root DIR] (local MCP server)\nPiped stdin or stdout always selects local stdio; bare coder mcp on a terminal shows this help.\n--save persists the RelayToken; Ctrl-C then detaches without revoking, and a later --save run reattaches to the same URL (within the relay's outage grace, 30 minutes by default, and the link's lifetime). Without --save, exit revokes the link and clears any saved token.\nPublic tunnels print themed, secret-safe tool activity to stderr; --show-commands (or CODER_MCP_SHOW_COMMANDS=1) prints full commands and argument values, still redacting secret-looking values; NO_COLOR disables ANSI."
 
 // mcpWantsTUI reports whether `coder mcp tunnel` should open the interactive
 // TUI: a public tunnel (stdin and stdout are terminals), not forced headless,

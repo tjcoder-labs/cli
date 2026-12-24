@@ -174,3 +174,40 @@ func TestLogoutSendsBearerAndTreats401AsDone(t *testing.T) {
 		t.Fatal("network failure should surface")
 	}
 }
+
+func TestRedeemSetupCode(t *testing.T) {
+	const code = "edc_abcdefghijklmnop"
+	run := func(replies ...string) (*DeviceResult, error, int) {
+		n := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reply := replies[min(n, len(replies)-1)]
+			n++
+			if reply == "down" {
+				w.WriteHeader(502)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"status": reply, "api_key": "k", "email": "a@b.co"})
+		}))
+		defer srv.Close()
+		var slept []time.Duration
+		res, err := (&DeviceClient{BaseURL: srv.URL, Sleep: noSleep(&slept)}).Redeem(context.Background(), code)
+		return res, err, n
+	}
+	if res, err, n := run("success"); err != nil || res.APIKey != "k" || res.Email != "a@b.co" || n != 1 {
+		t.Fatalf("success: %+v %v after %d", res, err, n)
+	}
+	if _, err, _ := run("down", "success"); err != nil {
+		t.Fatalf("a brief outage should be retried: %v", err)
+	}
+	for _, status := range []string{"expired", "pending", "denied"} {
+		if _, err, n := run(status); !errors.Is(err, ErrSetupCode) || n != 1 {
+			t.Fatalf("%s: %v after %d", status, err, n)
+		}
+	}
+	if _, err, _ := run("down"); err == nil || errors.Is(err, ErrSetupCode) {
+		t.Fatalf("an outage must not be reported as a bad code: %v", err)
+	}
+	if _, err := (&DeviceClient{BaseURL: "http://127.0.0.1:1"}).Redeem(context.Background(), "nope"); !errors.Is(err, ErrSetupCode) {
+		t.Fatalf("a mistyped code should fail before any request: %v", err)
+	}
+}

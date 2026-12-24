@@ -3,6 +3,8 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/tjcoder-labs/cli/main/install.sh | bash
+#   curl -fsSL https://tjcoder.com/install.sh | bash -s -- --code CODE
+#                                                # install, sign in and open a tunnel
 #   ./install.sh                                 # local checkout, builds from source
 #   INSTALL_DIR=/usr/local/bin ./install.sh      # custom install directory
 #   VERSION=0.9.71 ./install.sh                  # specific release tag (with or without leading `v`)
@@ -279,8 +281,29 @@ maybe_install_ollama() {
 }
 
 # --- main -----------------------------------------------------------------
+# With --code, go straight from installing to an open tunnel. The script may be
+# arriving on stdin (curl | bash), so the CLI gets the terminal itself.
+open_tunnel() {
+  local bin="$1" code="$2"
+  if ! { : </dev/tty; } 2>/dev/null || [[ ! -t 1 ]]; then
+    warn "no terminal here; run this in one within 30 minutes: $bin mcp tunnel --code $code"
+    return 0
+  fi
+  rm -rf "${tmpdir:-}"
+  trap - EXIT
+  exec "$bin" mcp tunnel --code "$code" </dev/tty
+}
+
 main() {
-  local platform tmpdir src installed
+  local platform tmpdir src installed code=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --code) [[ $# -ge 2 ]] || die "--code needs a value"; code="$2"; shift 2 ;;
+      --code=*) code="${1#--code=}"; shift ;;
+      *) die "unknown option: $1" ;;
+    esac
+  done
+  [[ -z "$code" || "$code" =~ ^edc_[A-Za-z0-9_-]{12,196}$ ]] || die "that setup code is not complete; copy the whole command again"
   platform=$(detect_platform)
   tmpdir=$(mktemp -d)
   trap 'rm -rf "${tmpdir:-}"' EXIT
@@ -335,6 +358,11 @@ fi
   log "installed $installed"
   "$installed" --version || true
   path_hint "$INSTALL_DIR"
+
+  if [[ -n "$code" ]]; then
+    open_tunnel "$installed" "$code"
+    return 0
+  fi
 
   # Optional: check for Ollama and offer to install + pull a default model.
   maybe_install_ollama
