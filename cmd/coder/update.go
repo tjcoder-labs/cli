@@ -90,8 +90,11 @@ func cmdUpdate(args []string) {
 	}
 	switch method {
 	case update.MethodSource:
-		fmt.Println("Built from source; update with:\n  " + plan.Command)
-		return
+		if plan.Source == "" {
+			fmt.Println("Built from source; update with:\n  " + plan.Command)
+			return
+		}
+		fmt.Println("Will run: " + plan.Command)
 	case update.MethodNPM:
 		fmt.Println("Will run: " + plan.Command)
 	case update.MethodBinary:
@@ -104,7 +107,7 @@ func cmdUpdate(args []string) {
 	if err := c.Apply(ctx, plan, os.Stdout); err != nil {
 		fatal("update failed: %v", err)
 	}
-	fmt.Printf("Updated to v%s.\n", plan.Version)
+	fmt.Printf("Updated to v%s. A running coder or tunnel uses it after a restart.\n", plan.Version)
 }
 
 func confirm(q string) bool {

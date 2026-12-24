@@ -54,6 +54,7 @@ type Plan struct {
 	Command string // npm command (npm) or instructions (source)
 	Asset   string // release asset URL (binary)
 	Target  string // binary path to replace (binary)
+	Source  string // checkout to rebuild (source, Android only)
 }
 
 // ErrNoBinaryRelease means no published release is newer than current.
@@ -76,6 +77,9 @@ func (c *Checker) Prepare(ctx context.Context, method Method, current, latest, e
 	case MethodNPM:
 		return Plan{Method: method, Version: latest, Command: "npm i -g " + NPMPackage + "@latest"}, nil
 	case MethodSource:
+		if dir := sourceCheckout(); dir != "" && exe != "" {
+			return Plan{Method: method, Version: latest, Command: "git pull and go build in " + dir, Source: dir, Target: exe}, nil
+		}
 		return Plan{Method: method, Version: latest, Command: SourceInstructions}, nil
 	}
 	ver := latest
@@ -159,6 +163,9 @@ func (c *Checker) Apply(ctx context.Context, p Plan, out io.Writer) error {
 	case MethodBinary:
 		return c.applyBinary(ctx, p)
 	default:
+		if p.Source != "" {
+			return c.applySource(ctx, p, out)
+		}
 		return fmt.Errorf("built from source; update with: %s", SourceInstructions)
 	}
 }

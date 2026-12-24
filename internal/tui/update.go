@@ -182,7 +182,7 @@ func (a *App) runUpdate(parts []string) {
 		a.Notice("Update unavailable: " + err.Error())
 		return
 	}
-	if method == update.MethodSource {
+	if method == update.MethodSource && plan.Source == "" {
 		a.Notice(fmt.Sprintf("v%s is available. This is a source build; update with: %s", plan.Version, plan.Command))
 		return
 	}
@@ -217,8 +217,19 @@ func (a *App) runUpdate(parts []string) {
 		a.Notice("Update failed: " + firstLine(err.Error()) + lastLine(out.String()))
 		return
 	}
-	a.Notice(fmt.Sprintf("Updated to v%s. Restart coder to use it.", plan.Version))
+	a.Notice(fmt.Sprintf("Updated to v%s. Restarting…", plan.Version))
+	a.postUI(func() {
+		if a.busy {
+			a.Notice("A turn is running. Type /reinvoke when it ends to restart on the new version.")
+			return
+		}
+		restartAfterUpdate(a, exe)
+	})
 }
+
+// restartAfterUpdate relaunches on the new binary, keeping an open MCP tunnel.
+// Tests replace it.
+var restartAfterUpdate = func(a *App, exe string) { a.relaunch(exe, "") }
 
 // retryElevated is invoked after an update fails. If the failure was a
 // permission problem (e.g. /usr/local/bin on macOS is root-owned), it

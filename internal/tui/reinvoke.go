@@ -229,7 +229,24 @@ func (a *App) relaunch(exe, prompt string) {
 		}
 		env = append(env, reinvokeTunnelEnv+"=1")
 	}
-	replaceProcess(exe, os.Args, env)
+	replaceProcess(exe, relaunchArgs(os.Args), env)
+}
+
+// relaunchArgs drops flags that must not run twice: a --code setup code works
+// once, and --name is already saved and may since have been changed by /rename.
+func relaunchArgs(args []string) []string {
+	kept := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		flag, _, inline := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
+		if strings.HasPrefix(args[i], "-") && (flag == "code" || flag == "name") {
+			if !inline {
+				i++
+			}
+			continue
+		}
+		kept = append(kept, args[i])
+	}
+	return kept
 }
 
 // replaceProcess runs exe in place of this process. Tests replace it.

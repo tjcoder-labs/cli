@@ -4,6 +4,22 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.341 — 2026-12-24
+
+**Update on your phone.** Termux installs update themselves, and /update restarts with your tunnel.
+
+### Added
+
+- On Android, coder update and /update pull and rebuild a source install.
+
+### Changed
+
+- /update restarts coder on the new version and reopens an open MCP tunnel.
+
+### Fixed
+
+- Restarting a session that was started with --code no longer fails on the used code.
+
 ## 0.9.340 — 2026-12-24
 
 **Rename from the session.** Name a computer with /rename, with safer slash commands over MCP.
