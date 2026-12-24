@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tjcoder-labs/cli/internal/appdir"
 )
 
 var publicCapabilityURL = regexp.MustCompile(`^https://api\.tjcoder\.com/mcp/hosts/[A-Za-z0-9_-]{43}$`)
@@ -80,6 +84,15 @@ func (e *QuotaError) Error() string {
 
 func (e *QuotaError) Unwrap() error { return statusError(http.StatusTooManyRequests) }
 
+// deviceID tells this install apart from another with the same name, such as
+// two phones of one model. It is a hash, so the server never sees the id that
+// telemetry carries.
+func deviceID() string {
+	id, _ := appdir.InstallID()
+	sum := sha256.Sum256([]byte("mcp-device:" + id))
+	return hex.EncodeToString(sum[:16])
+}
+
 // hostInfo is what the relay reports about this host so the owner can tell
 // tunnels apart in the dashboard (mcp.tjcoder.com): host name, the workspace
 // folder the tunnel exposes, OS and CLI version. It never contains secrets.
@@ -88,7 +101,7 @@ func (r *Relay) hostInfo() map[string]any {
 	if hostHidden() {
 		return map[string]any{}
 	}
-	h := map[string]string{"os": runtime.GOOS, "client": "coder"}
+	h := map[string]string{"os": runtime.GOOS, "client": "coder", "device": deviceID()}
 	if name := ComputerName(); name != "" {
 		h["hostname"] = name
 	}

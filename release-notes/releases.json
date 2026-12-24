@@ -2,6 +2,7 @@
   "$schema": "./schema.json",
   "schema_version": 1,
   "releases": [
+    {"version": "0.9.338", "date": "2026-12-24", "title": "Two identical phones stay apart.", "summary": "Each install keeps its own computer name.", "changes": {"fixed": [{"text": "Two devices of the same model no longer share one name in the connector. The tunnel now sends a hashed install id."}]}},
     {
       "version": "0.9.337",
       "date": "2026-12-24",

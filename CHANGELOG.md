@@ -4,6 +4,14 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.338 — 2026-12-24
+
+**Two identical phones stay apart.** Each install keeps its own computer name.
+
+### Fixed
+
+- Two devices of the same model no longer share one name in the connector. The tunnel now sends a hashed install id.
+
 ## 0.9.337 — 2026-12-24
 
 **Know which computer is connected.** Each computer has a name you can ask for, and a live tunnel says so.

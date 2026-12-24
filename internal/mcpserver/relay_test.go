@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tjcoder-labs/cli/internal/appdir"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -419,5 +420,14 @@ func TestRelayTransportHasHealthChecks(t *testing.T) {
 	}
 	if d := http.DefaultTransport.(*http.Transport); d == tr || (d.HTTP2 != nil && d.HTTP2 == tr.HTTP2) {
 		t.Fatal("relay must not share or modify the process-wide default transport")
+	}
+}
+
+func TestHostInfoSendsAStableHashedDeviceID(t *testing.T) {
+	t.Setenv("CODER_MCP_HIDE_HOST", "")
+	first, second := deviceID(), deviceID()
+	id, _ := appdir.InstallID()
+	if first != second || len(first) != 32 || strings.Contains(first, strings.ReplaceAll(id, "-", "")) {
+		t.Fatalf("device id = %q then %q", first, second)
 	}
 }
