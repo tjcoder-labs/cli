@@ -3,6 +3,27 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "0.9.337",
+      "date": "2026-12-24",
+      "title": "Know which computer is connected.",
+      "summary": "Each computer has a name you can ask for, and a live tunnel says so.",
+      "changes": {
+        "added": [
+          {
+            "text": "Computers are named as the system names them (a Mac's computer name, a phone's model). coder mcp tunnel --name changes it."
+          }
+        ],
+        "changed": [
+          {
+            "text": "Linking with a setup code now shows the account, computer, folder and system before you agree."
+          },
+          {
+            "text": "A live tunnel is marked in the tunnel bar and at the top of What's New."
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.336",
       "date": "2026-12-23",
       "title": "Connect a computer in one command",

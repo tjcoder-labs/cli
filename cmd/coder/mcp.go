@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -44,6 +45,7 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	root := flags.String("workspace-root", mustCWD(), "workspace exposed to the consuming agent")
 	showCommands := flags.Bool("show-commands", false, "print full commands and argument values in the activity log (secret-looking values still redacted); also CODER_MCP_SHOW_COMMANDS=1")
 	save := flags.Bool("save", false, "persist the RelayToken and detach (not revoke) on exit, so a later --save run reattaches to the same URL")
+	computerName := flags.String("name", "", "what to call this computer in your AI app (saved; default: the system's name for it)")
 	headless := flags.Bool("headless", false, "run the tunnel without the interactive TUI (activity on stderr; needs a prior /login). Automatic when there is no terminal")
 	code := flags.String("code", "", "one-time setup code from the TJ Coder connect page; signs this computer in before the tunnel opens")
 	if err := flags.Parse(args); err != nil {
@@ -73,9 +75,14 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("workspace must be a directory")
 	}
+	if *computerName != "" {
+		if err := mcpserver.SetComputerName(*computerName); err != nil {
+			return nil, fmt.Errorf("could not save the computer name: %w", err)
+		}
+	}
 	if *code != "" {
 		dc := &auth.DeviceClient{BaseURL: client.ErgoDefaultBaseURL, ClientName: "ergo-cli"}
-		if err := signInWithCode(context.Background(), dc, *code, os.Stdin, os.Stderr); err != nil {
+		if err := signInWithCode(context.Background(), dc, *code, abs, os.Stdin, os.Stderr); err != nil {
 			return nil, err
 		}
 	}
@@ -158,6 +165,9 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	}()
 	announce := func(p mcpserver.Publication) {
 		printPublication(os.Stderr, p)
+		if n := mcpserver.SharedComputerName(); n != "" {
+			fmt.Fprintf(os.Stderr, "Tunnel is live. This computer is \"%s\": ask your AI app to work on \"%s\".\n", n, n)
+		}
 		if !*save || cfgErr != nil {
 			return
 		}
@@ -208,7 +218,7 @@ var errConnectDeclined = errors.New("not connected; nothing was changed on this 
 // signInWithCode redeems a setup code and saves the login. It names the
 // account and asks first: the command may have been sent by someone else, and
 // saying yes gives that account's AI apps access to this computer.
-func signInWithCode(ctx context.Context, dc *auth.DeviceClient, code string, in io.Reader, out io.Writer) error {
+func signInWithCode(ctx context.Context, dc *auth.DeviceClient, code, folder string, in io.Reader, out io.Writer) error {
 	res, err := dc.Redeem(ctx, code)
 	if err != nil {
 		return err
@@ -219,7 +229,7 @@ func signInWithCode(ctx context.Context, dc *auth.DeviceClient, code string, in 
 		}
 		return cause
 	}
-	fmt.Fprintf(out, "\nConnect this computer to the TJ Coder account %s?\nAI apps you allow on that account will be able to work on it. [Y/n] ", res.Email)
+	fmt.Fprint(out, linkPrompt(res, folder))
 	if !answerYes(in) {
 		return discard(errConnectDeclined)
 	}
@@ -231,6 +241,26 @@ func signInWithCode(ctx context.Context, dc *auth.DeviceClient, code string, in 
 		return fmt.Errorf("signed in as %s, but ERGO_API_KEY is set to a different account; unset it, then run coder mcp tunnel", res.Email)
 	}
 	return nil
+}
+
+// linkPrompt says both things a yes does, signing in and linking this
+// computer, and shows what is sent with it.
+func linkPrompt(res *auth.DeviceResult, folder string) string {
+	name := mcpserver.SharedComputerName()
+	app := "AI apps you allow on that account"
+	if a := strings.TrimSpace(res.App); a != "" && len(a) <= 40 && !strings.ContainsAny(a, "\x1b\r\n") {
+		app = a + ", and any other AI app you allow on that account,"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nSign in as %s and link this computer to that TJ Coder account?\n\n", res.Email)
+	fmt.Fprintf(&b, "  Account:  %s\n", res.Email)
+	if name != "" {
+		fmt.Fprintf(&b, "  Computer: %s  (change with --name)\n", name)
+		fmt.Fprintf(&b, "  Folder:   %s\n", folder)
+	}
+	fmt.Fprintf(&b, "  System:   %s\n\n", runtime.GOOS)
+	fmt.Fprintf(&b, "%s will be able to work on this computer while the tunnel runs. [Y/n] ", app)
+	return b.String()
 }
 
 // answerYes reads one line a byte at a time, so nothing typed ahead for the

@@ -59,6 +59,8 @@ type DeviceResult struct {
 	ExpiresAt      string `json:"expires_at"`
 	BalanceCents   int64  `json:"balance_cents"`
 	WelcomeGranted bool   `json:"welcome_granted"`
+	// App is the AI app whose sign-in page made a setup code, when known.
+	App string `json:"app,omitempty"`
 }
 
 type pollResponse struct {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -308,7 +307,7 @@ func TestRelayReportsHostInfoOnCreateAndHeartbeat(t *testing.T) {
 		if h == nil || h["cwd"] != "/tmp/ws-root" || h["clientVersion"] != "9.9.9" || h["client"] != "coder" || h["os"] == "" {
 			t.Fatalf("%s: bad host info %v", what, m)
 		}
-		if name, _ := os.Hostname(); name != "" && h["hostname"] != name {
+		if name := ComputerName(); name != "" && h["hostname"] != name {
 			t.Fatalf("%s: hostname %v, want %s", what, h["hostname"], name)
 		}
 	}

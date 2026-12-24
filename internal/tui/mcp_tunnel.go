@@ -329,6 +329,12 @@ func (a *App) runMCPTunnel(ctx context.Context, tunnel *interactiveMCPTunnel, ru
 				tunnel.publication = p
 				a.appendActivity("MCP tunnel ready. Its masked link is pinned above the input; F7 or /mcp tunnel show/hide the token, F8 or /mcp tunnel copy copies the revealed link. /mcp tunnel stop revokes it. /mcp tunnel save persists the token for later reattach.")
 				a.setMCPTunnelLink(p)
+				if n := mcpserver.SharedComputerName(); n != "" {
+					a.appendActivity(tview.Escape(fmt.Sprintf("MCP tunnel is live. This computer is “%s”: ask your AI app to work on “%s”.", n, n)))
+				}
+				if a.whatsNewRefresh != nil {
+					a.whatsNewRefresh()
+				}
 				a.refreshContextBar()
 				a.autoSaveStartupTunnel()
 			})

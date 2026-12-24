@@ -122,7 +122,14 @@ func (a *App) refreshMCPTunnelBar() {
 			detail = "expires " + expiry.Local().Format("Jan 2 3:04 PM MST")
 		}
 	}
-	parts := []string{"MCP TUNNEL", a.mcpTunnelStatus()}
+	title := "● MCP TUNNEL LIVE"
+	if a.mcpTunnel.reconnecting {
+		title = "○ MCP TUNNEL"
+	}
+	if n := mcpserver.SharedComputerName(); n != "" {
+		title += " · " + n
+	}
+	parts := []string{title, a.mcpTunnelStatus()}
 	if usage := a.mcpTunnelUsage(); usage != "" {
 		parts = append(parts, usage)
 	}

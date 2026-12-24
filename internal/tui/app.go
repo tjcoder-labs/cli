@@ -322,8 +322,10 @@ type App struct {
 	// startupTunnel is set by `coder mcp tunnel`: open a tunnel (signing in
 	// first if needed) as soon as the TUI starts. tunnelAutoSave persists it
 	// once ready (--save).
-	startupTunnel  *startupMCPTunnel
-	tunnelAutoSave bool
+	startupTunnel *startupMCPTunnel
+	// whatsNewRefresh redraws the What's New pane when the tunnel comes up.
+	whatsNewRefresh func()
+	tunnelAutoSave  bool
 	// watch is the canvas's watch mode: a command's live, colourised
 	// output rendered in the canvas (see watch.go).
 	watch watchPane

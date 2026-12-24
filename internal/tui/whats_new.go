@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/tjcoder-labs/cli/internal/mcpserver"
 	"github.com/tjcoder-labs/cli/internal/releasenotes"
 	"github.com/tjcoder-labs/cli/internal/session"
 )
@@ -89,7 +90,10 @@ func (a *App) showWhatsNew(rels []releasenotes.Release, fresh int, lead string) 
 	view := tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetWordWrap(true)
 	view.SetBackgroundColor(a.palette.BgInput)
 	view.SetTextColor(a.palette.TextMain)
-	view.SetText(whatsNewText(a.palette, rels, fresh, lead))
+	fill := func() { view.SetText(a.whatsNewTunnelLine() + whatsNewText(a.palette, rels, fresh, lead)) }
+	fill()
+	// The tunnel may still be opening behind this pane; it updates in place.
+	a.whatsNewRefresh = fill
 	view.ScrollToBeginning()
 	view.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyEscape || ev.Key() == tcell.KeyEnter || (ev.Key() == tcell.KeyRune && ev.Rune() == 'q') {
@@ -106,6 +110,23 @@ func (a *App) showWhatsNew(rels []releasenotes.Release, fresh int, lead string) 
 		AddItem(hint, 1, 0, false)
 	panel.SetBackgroundColor(a.palette.BgInput)
 	a.showModal("What's new", panel)
+}
+
+// whatsNewTunnelLine tops the pane when a tunnel was asked for, so the notes
+// do not hide whether this computer is reachable.
+func (a *App) whatsNewTunnelLine() string {
+	if a.hasMCPTunnelBar() {
+		name := mcpserver.SharedComputerName()
+		if name == "" {
+			return fmt.Sprintf("[%s::b]● MCP tunnel is live[-:-:-]\n\n", a.palette.HexPurple)
+		}
+		n := tview.Escape(name)
+		return fmt.Sprintf("[%s::b]● MCP tunnel is live[-:-:-]  This computer is “%s”. Ask your AI app to work on “%s”.\n\n", a.palette.HexPurple, n, n)
+	}
+	if a.mcpTunnel != nil || a.startupTunnel != nil {
+		return fmt.Sprintf("[%s]○ Opening your MCP tunnel…[-]\n\n", a.palette.HexDim)
+	}
+	return ""
 }
 
 // whatsNewText renders every given release (newest first) from releases.json,

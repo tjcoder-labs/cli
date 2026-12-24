@@ -35,7 +35,7 @@ func TestSignInWithCode(t *testing.T) {
 			}))
 			defer srv.Close()
 			var out bytes.Buffer
-			err := signInWithCode(context.Background(), &auth.DeviceClient{BaseURL: srv.URL}, "edc_abcdefghijklmnop", strings.NewReader(tc.answer), &out)
+			err := signInWithCode(context.Background(), &auth.DeviceClient{BaseURL: srv.URL}, "edc_abcdefghijklmnop", "/work", strings.NewReader(tc.answer), &out)
 			if !strings.Contains(out.String(), "me@example.com") || strings.Contains(out.String(), "secret-key") {
 				t.Fatalf("must name the account and never the key: %q", out.String())
 			}

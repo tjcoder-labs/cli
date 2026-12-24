@@ -4,6 +4,19 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.337 — 2026-12-24
+
+**Know which computer is connected.** Each computer has a name you can ask for, and a live tunnel says so.
+
+### Added
+
+- Computers are named as the system names them (a Mac's computer name, a phone's model). coder mcp tunnel --name changes it.
+
+### Changed
+
+- Linking with a setup code now shows the account, computer, folder and system before you agree.
+- A live tunnel is marked in the tunnel bar and at the top of What's New.
+
 ## 0.9.336 — 2026-12-23
 
 **Connect a computer in one command.** Copy one command from the TJ Coder connect page to install the CLI, sign in and open a tunnel.

@@ -85,12 +85,11 @@ func (e *QuotaError) Unwrap() error { return statusError(http.StatusTooManyReque
 // folder the tunnel exposes, OS and CLI version. It never contains secrets.
 // CODER_MCP_HIDE_HOST=1 (or true) sends nothing.
 func (r *Relay) hostInfo() map[string]any {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODER_MCP_HIDE_HOST"))) {
-	case "1", "true", "yes":
+	if hostHidden() {
 		return map[string]any{}
 	}
 	h := map[string]string{"os": runtime.GOOS, "client": "coder"}
-	if name, err := os.Hostname(); err == nil && name != "" {
+	if name := ComputerName(); name != "" {
 		h["hostname"] = name
 	}
 	if r.Server != nil {
