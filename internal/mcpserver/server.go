@@ -144,6 +144,7 @@ func (s *Server) Handle(ctx context.Context, data []byte) []byte {
 		var p struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
+			Meta      json.RawMessage `json:"_meta"`
 		}
 		if json.Unmarshal(r.Params, &p) != nil || p.Name == "" {
 			return reply(r.ID, nil, -32602, "name and object arguments required")
@@ -164,6 +165,10 @@ func (s *Server) Handle(ctx context.Context, data []byte) []byte {
 		}
 		if !found {
 			return reply(r.ID, nil, -32602, "unknown tool")
+		}
+		ctx, metaErr := applyCallMeta(ctx, p.Meta, p.Name, p.Arguments)
+		if metaErr != nil {
+			return reply(r.ID, nil, -32602, metaErr.Error())
 		}
 		concurrent := concurrentTools[p.Name]
 		if concurrent {

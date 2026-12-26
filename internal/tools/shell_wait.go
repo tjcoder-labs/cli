@@ -318,10 +318,22 @@ func canPromote(env ExecEnv) bool {
 // runForeground runs a local, non-PTY foreground command with the wait
 // window. wait < 0 means never promote (run_test, headless callers):
 // wait for the command, its timeout, or ctx.
-func runForeground(ctx context.Context, env ExecEnv, command, cwd, dir, shellCmd string, timeout, wait time.Duration, extraEnv []string, detach bool, note string) (Result, error) {
+func runForeground(ctx context.Context, env ExecEnv, command, cwd, dir, shellCmd string, timeout, wait time.Duration, extraEnv []string, detach bool, note string, ended ...func()) (Result, error) {
 	lc, err := startLiveCommand(shellCmd, dir, timeout, extraEnv, detach)
 	if err != nil {
+		for _, fn := range ended {
+			fn()
+		}
 		return Result{}, fmt.Errorf("command failed: %w", err)
+	}
+	if len(ended) > 0 {
+		// Once the process is gone, however it ended and whoever waits.
+		go func() {
+			<-lc.done
+			for _, fn := range ended {
+				fn()
+			}
+		}()
 	}
 	if !canPromote(env) {
 		wait = -1

@@ -20,6 +20,7 @@ import (
 	"github.com/tjcoder-labs/cli/internal/client"
 	"github.com/tjcoder-labs/cli/internal/mcpserver"
 	"github.com/tjcoder-labs/cli/internal/nativehost"
+	"github.com/tjcoder-labs/cli/internal/tools"
 	"github.com/tjcoder-labs/cli/internal/tui"
 	"golang.org/x/term"
 )
@@ -47,6 +48,7 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	save := flags.Bool("save", false, "persist the RelayToken and detach (not revoke) on exit, so a later --save run reattaches to the same URL")
 	computerName := flags.String("name", "", "what to call this computer in your AI app (saved; default: the system's name for it)")
 	headless := flags.Bool("headless", false, "run the tunnel without the interactive TUI (activity on stderr; needs a prior /login). Automatic when there is no terminal")
+	phoneSudo := flags.Bool("phone-sudo", false, "with --headless: let sudo commands be approved, with the password, in Ergo Sentinel on your phone (default: sudo is denied)")
 	code := flags.String("code", "", "one-time setup code from the TJ Coder connect page; signs this computer in before the tunnel opens")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -113,8 +115,14 @@ func mcpCommand(args []string) (*mcpTUILaunch, error) {
 	}
 	server.OnToolCall = printer.started
 	// Foreground invocation is explicit delegation of this toolset, not a sandbox.
-	fmt.Fprintf(os.Stderr, "Tunneling %d local tools in %s. Anyone holding the secret URL can use them until exit/expiry. Sudo remains denied. Ctrl-C revokes.\n", len(server.Registry.Names()), abs)
-	relay := &mcpserver.Relay{BaseURL: client.ErgoDefaultBaseURL, Key: key, Server: server, Events: func(ev mcpserver.RelayEvent) {
+	sudoLine := "Sudo remains denied."
+	if *phoneSudo {
+		sudoLine = "Sudo asks on your phone (Ergo Sentinel) every time."
+		// So that commands without approval cannot use a ticket the gate primed.
+		server.Env.Sudo = &tools.SudoPolicy{}
+	}
+	fmt.Fprintf(os.Stderr, "Tunneling %d local tools in %s. Anyone holding the secret URL can use them until exit/expiry. %s Ctrl-C revokes.\n", len(server.Registry.Names()), abs, sudoLine)
+	relay := &mcpserver.Relay{BaseURL: client.ErgoDefaultBaseURL, Key: key, Server: server, PhoneSudo: *phoneSudo, Events: func(ev mcpserver.RelayEvent) {
 		switch ev.Kind {
 		case mcpserver.RelayReconnecting:
 			if ev.Attempt == 1 {

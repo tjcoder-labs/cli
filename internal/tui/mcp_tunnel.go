@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -181,7 +182,7 @@ func (a *App) handleMCPTunnel(args []string) {
 	a.mcpTunnel = tunnel
 	registry := &interactiveMCPRegistry{app: a, ctx: ctx}
 	server := &mcpserver.Server{Registry: registry, Version: a.appVersion}
-	relay := &mcpserver.Relay{BaseURL: client.ErgoDefaultBaseURL, Key: key, Server: server, Events: func(ev mcpserver.RelayEvent) {
+	relay := &mcpserver.Relay{BaseURL: client.ErgoDefaultBaseURL, Key: key, Server: server, PhoneSudo: phoneSudoOn(), Events: func(ev mcpserver.RelayEvent) {
 		a.postUI(func() { a.handleMCPRelayEvent(tunnel, ev) })
 	}}
 
@@ -626,6 +627,15 @@ func isInteractiveMCPTool(name string, args json.RawMessage) bool {
 		return false
 	}
 	return false
+}
+
+// phoneSudoOn: CODER_PHONE_SUDO=0 keeps sudo approvals on this computer only.
+func phoneSudoOn() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODER_PHONE_SUDO"))) {
+	case "0", "false", "no", "off":
+		return false
+	}
+	return true
 }
 
 func isMCPHint(text string) bool {

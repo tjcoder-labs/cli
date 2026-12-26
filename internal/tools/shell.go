@@ -132,9 +132,15 @@ func (t runCommandTool) Execute(ctx context.Context, raw json.RawMessage, env Ex
 		if args.Background {
 			return Result{}, fmt.Errorf("%w: sudo is not supported for background commands; run it in the foreground", errSudoDenied)
 		}
-		grant, err := authorizeSudo(ctx, args.Command, env)
+		grant, err := authorizeSudo(withSudoDir(ctx, dir), args.Command, env)
 		if err != nil {
 			return Result{Content: err.Error(), Preview: "sudo denied"}, err
+		}
+		if sudoAskerFrom(ctx) != nil && !args.UsePty && !t.noPromote {
+			// Time went by while the phone was asked, and the caller's own
+			// deadline must not kill the command halfway: it is promoted
+			// like any other, and the grant ends with the command.
+			return runForeground(ctx, env, args.Command, args.Cwd, dir, sudoPrelude+args.Command, time.Duration(args.TimeoutSeconds)*time.Second, defaultWaitFrom(ctx), grant.Env, false, grant.Note, grant.Close)
 		}
 		defer grant.Close()
 		sudoGrantEnv = grant.Env

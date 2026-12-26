@@ -109,7 +109,11 @@ func (s execSudo) Cached(ctx context.Context) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, p, "-n", "-v").Run() == nil
+	return sudoCheck(ctx, p, "-n", "-v") == nil
+}
+
+func sudoCheck(ctx context.Context, sudo string, args ...string) error {
+	return exec.CommandContext(ctx, sudo, args...).Run()
 }
 
 func (s execSudo) Validate(ctx context.Context, password []byte) error {
@@ -228,6 +232,17 @@ var errSudoDenied = errors.New("sudo denied")
 // but nothing is chosen until the user picks.
 var sudoOptions = []string{"Allow once", "Allow sudo for this session", "Deny"}
 
+// sudoCard is the authorization card for command.
+func sudoCard(command string) PromptRequest {
+	return PromptRequest{
+		Kind:     PromptAuthorization,
+		Title:    "sudo",
+		Question: "The agent wants to run a command with sudo.",
+		Detail:   command,
+		Options:  append([]string(nil), sudoOptions...),
+	}
+}
+
 func authorizeSudo(ctx context.Context, command string, env ExecEnv) (*sudoGrant, error) {
 	for _, w := range sudoInvocations(command) {
 		if w != "sudo" {
@@ -240,6 +255,9 @@ func authorizeSudo(ctx context.Context, command string, env ExecEnv) (*sudoGrant
 		return nil, fmt.Errorf("%w: sudo is not installed", errSudoDenied)
 	}
 
+	if asker := sudoAskerFrom(ctx); asker != nil {
+		return authorizeSudoWithPhone(ctx, command, env, real, asker)
+	}
 	if env.Prompter == nil {
 		if policy == nil || !policy.AllowNonInteractive {
 			return nil, fmt.Errorf("%w: non-interactive session; re-run with --allow-sudo to permit non-interactive sudo (sudo -n)", errSudoDenied)
@@ -258,13 +276,7 @@ func authorizeSudo(ctx context.Context, command string, env ExecEnv) (*sudoGrant
 	once := false
 	decision := "allowed (session approval)"
 	if !policy.SessionApproved() {
-		ans, err := env.Prompter.Ask(ctx, PromptRequest{
-			Kind:     PromptAuthorization,
-			Title:    "sudo",
-			Question: "The agent wants to run a command with sudo.",
-			Detail:   command,
-			Options:  append([]string(nil), sudoOptions...),
-		})
+		ans, err := env.Prompter.Ask(ctx, sudoCard(command))
 		if err != nil {
 			return nil, err
 		}

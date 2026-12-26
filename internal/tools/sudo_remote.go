@@ -87,7 +87,7 @@ func authorizeRemoteSudo(ctx context.Context, command string, env ExecEnv, ws *w
 		policy = &SudoPolicy{}
 	}
 	decision := "allowed (session approval)"
-	if !policy.hostApproved(ws.Host) {
+	if always, _ := ctx.Value(sudoAlwaysAskKey{}).(bool); always || !policy.hostApproved(ws.Host) {
 		ans, err := env.Prompter.Ask(ctx, PromptRequest{
 			Kind:     PromptAuthorization,
 			Title:    "sudo on " + ws.Host,

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tjcoder-labs/cli/internal/appdir"
+	"github.com/tjcoder-labs/cli/internal/tools"
 )
 
 var publicCapabilityURL = regexp.MustCompile(`^https://api\.tjcoder\.com/mcp/hosts/[A-Za-z0-9_-]{43}$`)
@@ -105,6 +106,9 @@ func (r *Relay) hostInfo() map[string]any {
 	if name := ComputerName(); name != "" {
 		h["hostname"] = name
 	}
+	if r.PhoneSudo {
+		h["sudo"] = "phone"
+	}
 	if r.Server != nil {
 		if r.Server.Env.WorkspaceRoot != "" {
 			h["cwd"] = r.Server.Env.WorkspaceRoot
@@ -132,6 +136,9 @@ type Relay struct {
 	// carry the capability URL, relay token or caller identity, only the
 	// server-assigned opaque consumer id.
 	Events func(RelayEvent)
+	// PhoneSudo also asks the owner's phone when a call through this tunnel
+	// needs sudo. The approval on this computer stays as it is.
+	PhoneSudo bool
 
 	httpOnce sync.Once
 	http     *http.Client
@@ -518,6 +525,9 @@ func (r *Relay) serve(ctx context.Context, path, token string, slots chan struct
 			defer wg.Done()
 			defer func() { <-slots }()
 			c, stop := context.WithTimeout(ctx, relayHandlerTimeout)
+			if r.PhoneSudo {
+				c = tools.WithSudoAsker(c, &phoneAsker{relay: r, path: path, token: token})
+			}
 			b := r.Server.Handle(c, body)
 			stop()
 			if b == nil {
