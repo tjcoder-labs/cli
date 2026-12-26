@@ -208,7 +208,15 @@ The consumer receives only command output or a denial/error, not the approval
 choice. Explicit session-wide approval has the same scope as in interactive
 agent turns; the URL itself does not grant unattended root. No `--allow-sudo`
 flag is passed or implied. Standalone `coder mcp tunnel` has no TUI prompter and
-continues to deny sudo.
+continues to deny sudo, unless `--phone-sudo` is given.
+
+Interactive tunnels also ask on the owner's phone (Ergo Sentinel), next to the TUI
+card; the first answer counts. The question goes through the relay
+(`POST /cli/mcp/sessions/:id/sudo`), signed by this install's key and with a fresh
+P-256 key per question. The phone verifies it and encrypts the password to that key
+(ECDH, HKDF-SHA256, AES-256-GCM), so the relay can neither read the password nor
+show another command. A phone approval covers one command, never the session.
+`CODER_PHONE_SUDO=0` turns it off. See `internal/mcpserver/sudo_phone.go`.
 
 The `/mcp` hint line describes add/list/status/remove/tunnel and adapts to
 configured names, the selected subcommand, login requirements, and whether the

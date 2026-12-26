@@ -4,6 +4,20 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.342 — 2026-12-26
+
+**Approve sudo from your phone.** When an AI app needs sudo through your tunnel, Ergo Sentinel on your phone asks too, and you can type the password there.
+
+### Added
+
+- A sudo command that comes in through an MCP tunnel is asked on your phone at the same time as in the terminal. The first answer counts, and the other one closes.
+  The password is encrypted on the phone for this computer, so no server can read it. An approval from the phone is for one command only. CODER_PHONE_SUDO=0 turns it off. Needs Ergo Sentinel 1.3.80.
+- coder mcp tunnel --headless --phone-sudo lets a tunnel without a terminal UI ask on the phone. Without it, sudo stays denied there.
+
+### Fixed
+
+- A sudo command through a tunnel that runs for long becomes a background job, instead of being stopped when the call ends.
+
 ## 0.9.341 — 2026-12-24
 
 **Update on your phone.** Termux installs update themselves, and /update restarts with your tunnel.

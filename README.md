@@ -132,7 +132,7 @@ or, with the CLI installed, `coder mcp tunnel --save`. It signs you in if needed
 > **Treat the link like a password.** Anyone who has it can run tools on your machine. It is masked on screen until you show it.
 
 - **One link that lasts.** With `--save`, the tunnel comes back on the same link after sleep, a network change or a restart. How long a dropped tunnel waits, and how long a link lives, depend on your plan.
-- **You stay in control.** Every call shows up live in the TUI, and `sudo` always waits for your approval there. The AI app never sees your password.
+- **You stay in control.** Every call shows up live in the TUI, and `sudo` always waits for your approval there, or on your phone if you use Ergo Sentinel. The AI app never sees your password, and one typed on the phone is encrypted for that computer.
 - **Free to start.** Watch your live tunnels, minutes and plan at [mcp.tjcoder.com](https://mcp.tjcoder.com).
 
 Inside the TUI:
@@ -149,7 +149,7 @@ Inside the TUI:
 Useful flags and settings:
 
 - `--workspace-root DIR` shares a folder other than the current one.
-- `--headless` runs without the TUI. It needs an earlier `/login`, and `sudo` is denied. With `--save`, Ctrl-C disconnects without revoking the link.
+- `--headless` runs without the TUI. It needs an earlier `/login`, and `sudo` is denied unless you add `--phone-sudo`, which asks on your phone every time. With `--save`, Ctrl-C disconnects without revoking the link.
 - `--show-commands` (or `CODER_MCP_SHOW_COMMANDS=1`) shows full commands in the activity log. Values that look like secrets stay hidden.
 - `CODER_MCP_HIDE_HOST=1` keeps your host name, folder, OS and CLI version off the dashboard.
 - `coder mcp --stdio` serves the same tools to a local MCP client, with no tunnel.
