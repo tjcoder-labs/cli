@@ -169,6 +169,16 @@ func TestPhoneSudoUnavailableAndWithdrawn(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the question must leave the phone")
 	}
+	// Answered here while the question is still on its way.
+	p, deleted = phoneRelay(t, func(sudoQuestion) (int, any) { return 200, map[string]any{"status": "pending"} })
+	gone, stop := context.WithCancel(context.Background())
+	stop()
+	p.AskSudo(gone, question)
+	select {
+	case <-deleted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a question sent at the last moment must leave the phone too")
+	}
 	long := question
 	long.Command = "sudo echo " + strings.Repeat("x", sudoMaxCommand)
 	if r := p.AskSudo(context.Background(), long); r.Verdict != tools.SudoUnavailable {

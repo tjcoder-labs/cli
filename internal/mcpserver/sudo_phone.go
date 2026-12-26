@@ -267,35 +267,26 @@ func (p *phoneAsker) AskSudo(ctx context.Context, ask tools.SudoAsk) tools.SudoR
 	}
 	q.TimeoutMS = wait.Milliseconds()
 
-	open, stop := context.WithTimeout(ctx, 10*time.Second)
-	resp, err := p.relay.request(open, "POST", p.path+"/sudo", p.token, q)
-	if err != nil {
-		stop()
-		return none // no phone, or a relay that does not know this yet
-	}
-	var opened struct {
-		ID string `json:"id"`
-	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&opened)
-	resp.Body.Close()
-	stop()
-	if err != nil || opened.ID == "" || strings.ContainsAny(opened.ID, "/\\?#%") {
+	// Sent to its end even if it is answered here meanwhile: only then is
+	// there an id to take it off the phone with.
+	sent := make(chan string, 1)
+	go func() { sent <- p.open(context.WithoutCancel(ctx), q) }()
+	var path string
+	select {
+	case path = <-sent:
+	case <-ctx.Done():
+		go func() { p.withdraw(context.WithoutCancel(ctx), <-sent) }()
 		return none
 	}
-	path := p.path + "/sudo/" + opened.ID
+	if path == "" {
+		return none // no phone, or a relay that does not know this yet
+	}
 	decided := false
 	defer func() {
-		if decided {
-			return
+		if !decided {
+			// Answered here, or nobody waits any more.
+			go p.withdraw(context.WithoutCancel(ctx), path)
 		}
-		// Answered here, or nobody waits any more: take it off the phone.
-		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		go func() {
-			defer cancel()
-			if v, err := p.relay.request(c, "DELETE", path, p.token, nil); err == nil {
-				v.Body.Close()
-			}
-		}()
 	}()
 
 	until := time.Now().Add(wait)
@@ -340,6 +331,36 @@ func (p *phoneAsker) AskSudo(ctx context.Context, ask tools.SudoAsk) tools.SudoR
 		}
 	}
 	return tools.SudoReply{Verdict: tools.SudoUnanswered}
+}
+
+// open sends the question and returns the path of its answer, or "".
+func (p *phoneAsker) open(ctx context.Context, q *sudoQuestion) string {
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, err := p.relay.request(c, "POST", p.path+"/sudo", p.token, q)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var opened struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&opened) != nil || opened.ID == "" || strings.ContainsAny(opened.ID, "/\\?#%") {
+		return ""
+	}
+	return p.path + "/sudo/" + opened.ID
+}
+
+// withdraw takes the question off the phone.
+func (p *phoneAsker) withdraw(ctx context.Context, path string) {
+	if path == "" {
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if v, err := p.relay.request(c, "DELETE", path, p.token, nil); err == nil {
+		v.Body.Close()
+	}
 }
 
 type sudoAnswer struct {
