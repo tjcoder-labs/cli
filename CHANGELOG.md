@@ -4,6 +4,15 @@
 
 All notable changes to Coder CLI. The source of truth is [release-notes/releases.json](release-notes/releases.json).
 
+## 0.9.343 — 2026-12-26
+
+**See which phone approved it.** A sudo card that was answered on your phone now says so, with the phone's name.
+
+### Changed
+
+- When a sudo command is approved or denied on your phone, the card in the terminal says Approved or Denied and names the phone, instead of cancelled.
+- When you answer in the terminal first, the phone shows how it ended there before the question goes away.
+
 ## 0.9.342 — 2026-12-26
 
 **Approve sudo from your phone.** When an AI app needs sudo through your tunnel, Ergo Sentinel on your phone asks too, and you can type the password there.

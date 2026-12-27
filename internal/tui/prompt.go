@@ -434,6 +434,9 @@ const (
 	outcomeDismissed
 	outcomeInterrupted
 	outcomeCancelled
+	// Answered on another device, whose name is the answer's Other.
+	outcomeApprovedElsewhere
+	outcomeDeniedElsewhere
 )
 
 // answeredContent returns the collapsed card left in the transcript:
@@ -460,6 +463,10 @@ func answeredContent(th theme.Theme, req tools.PromptRequest, ans tools.PromptAn
 		}
 	case outcomeInterrupted:
 		out = append(out, render.Line{{Text: "• interrupted", Fg: th.Dim, Attr: "b"}, {Text: " · you sent a new message instead", Fg: th.Faint}})
+	case outcomeApprovedElsewhere:
+		out = append(out, render.Line{{Text: "✓ ", Fg: th.Bright, Attr: "b"}, {Text: "Approved", Fg: th.Bright, Attr: "b"}, {Text: " · on " + ans.Other, Fg: th.Dim}})
+	case outcomeDeniedElsewhere:
+		out = append(out, render.Line{{Text: "✗ ", Fg: th.Bright, Attr: "b"}, {Text: "Denied", Fg: th.Bright, Attr: "b"}, {Text: " · on " + ans.Other, Fg: th.Dim}})
 	default:
 		out = append(out, render.Line{{Text: "• cancelled", Fg: th.Dim, Attr: "b"}, {Text: " · the turn ended before an answer", Fg: th.Faint}})
 	}
@@ -866,6 +873,10 @@ func (a *App) recordCard(req tools.PromptRequest, ans tools.PromptAnswer, how pr
 				}
 			case outcomeInterrupted:
 				mark = th.Info("interrupted")
+			case outcomeApprovedElsewhere:
+				mark = th.OK("approved on " + ans.Other)
+			case outcomeDeniedElsewhere:
+				mark = th.Err("denied on " + ans.Other)
 			default:
 				mark = th.Info("cancelled")
 			}
@@ -880,7 +891,16 @@ func (a *App) Ask(ctx context.Context, req tools.PromptRequest) (tools.PromptAns
 	a.cueQuestion()
 	ans, how, err := a.runPrompt(ctx, newChoicePrompt(req))
 	if a.transcript != nil && (err == nil || how == outcomeInterrupted || ctx.Err() != nil) {
-		a.recordCard(req, ans, how)
+		shown := ans
+		var elsewhere *tools.AnsweredElsewhere
+		if how == outcomeCancelled && errors.As(context.Cause(ctx), &elsewhere) {
+			shown = tools.PromptAnswer{Index: -1, Other: elsewhere.Device}
+			how = outcomeDeniedElsewhere
+			if elsewhere.Allowed {
+				how = outcomeApprovedElsewhere
+			}
+		}
+		a.recordCard(req, shown, how)
 	}
 	return ans, err
 }

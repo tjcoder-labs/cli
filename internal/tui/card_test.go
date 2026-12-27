@@ -192,3 +192,19 @@ func TestSecretCardTrailingPadding(t *testing.T) {
 		t.Errorf("only one blank padded row is allowed, got two: %q", rows[len(rows)-2])
 	}
 }
+
+func TestCardSaysWhereItWasAnswered(t *testing.T) {
+	p := darkPalette()
+	for how, want := range map[promptOutcome]string{outcomeApprovedElsewhere: "✓ Approved · on moto g", outcomeDeniedElsewhere: "✗ Denied · on moto g"} {
+		var got strings.Builder
+		for _, line := range answeredContent(p.Theme, sudoRequest(), tools.PromptAnswer{Index: -1, Other: "moto g"}, how) {
+			for _, span := range line {
+				got.WriteString(span.Text)
+			}
+			got.WriteString("\n")
+		}
+		if !strings.Contains(got.String(), want) || strings.Contains(got.String(), "cancelled") {
+			t.Errorf("card says %q", got.String())
+		}
+	}
+}

@@ -48,10 +48,34 @@ const (
 type SudoReply struct {
 	Verdict  SudoVerdict
 	Password []byte
+	// Device is what the phone that answered is called, if known.
+	Device string
+}
+
+func (r SudoReply) where() string {
+	if r.Device != "" {
+		return r.Device
+	}
+	return "your phone"
+}
+
+// AnsweredElsewhere is the cancel cause of a card whose question was answered
+// on another device. The card then says so instead of "cancelled".
+type AnsweredElsewhere struct {
+	Allowed bool
+	Device  string
+}
+
+func (e *AnsweredElsewhere) Error() string {
+	if e.Allowed {
+		return "approved on " + e.Device
+	}
+	return "denied on " + e.Device
 }
 
 // SudoAsker asks the owner's phone. AskSudo blocks until there is an answer,
 // it gives up, or ctx ends; it then withdraws the question from the phone.
+// A cancel cause of AnsweredElsewhere says how it was answered here.
 type SudoAsker interface {
 	AskSudo(ctx context.Context, ask SudoAsk) SudoReply
 	// KeyCode identifies this computer's key, to compare with the phone.
@@ -187,7 +211,7 @@ func authorizeSudoWithPhone(ctx context.Context, command string, env ExecEnv, re
 		}
 		switch reply.Verdict {
 		case SudoRefused:
-			recordSudo(env, "sudo denied on your phone: "+command)
+			recordSudo(env, "sudo denied on "+reply.where()+": "+command)
 			return nil, fmt.Errorf("%w: the user denied sudo for this command", errSudoDenied)
 		case SudoUnanswered:
 			return nil, fmt.Errorf("%w: nobody approved it in time, on the phone or at the computer. Nothing was run", errSudoDenied)
@@ -200,7 +224,7 @@ func authorizeSudoWithPhone(ctx context.Context, command string, env ExecEnv, re
 
 		if !ask.NeedsPassword {
 			zero(reply.Password)
-			return phoneGrant(ctx, command, env, policy, real, nil)
+			return phoneGrant(ctx, command, env, policy, real, nil, reply.where())
 		}
 		if len(reply.Password) == 0 {
 			// An app that cannot send one yet. The password card is here.
@@ -216,7 +240,7 @@ func authorizeSudoWithPhone(ctx context.Context, command string, env ExecEnv, re
 			}
 			return g, err
 		}
-		g, err := phoneGrant(ctx, command, env, policy, real, reply.Password)
+		g, err := phoneGrant(ctx, command, env, policy, real, reply.Password, reply.where())
 		if !errors.Is(err, errPhonePassword) {
 			return g, err
 		}
@@ -232,8 +256,8 @@ func authorizeSudoWithPhone(ctx context.Context, command string, env ExecEnv, re
 // local when it came from the card, reply when it came from the phone. The
 // other one is withdrawn. A "no" that arrives at the same moment wins.
 func askBoth(ctx context.Context, command string, p Prompter, asker SudoAsker, ask SudoAsk) (*PromptAnswer, SudoReply, error) {
-	phoneCtx, stopPhone := context.WithCancel(ctx)
-	defer stopPhone()
+	phoneCtx, stopPhone := context.WithCancelCause(ctx)
+	defer stopPhone(nil)
 	phone := make(chan SudoReply, 1)
 	go func() { phone <- asker.AskSudo(phoneCtx, ask) }()
 	if p == nil {
@@ -244,13 +268,13 @@ func askBoth(ctx context.Context, command string, p Prompter, asker SudoAsker, a
 		return nil, r, nil
 	}
 	if ask.Retry {
-		p.Record("That password from your phone was not right. Asking again.")
+		p.Record("That password was not right. Asking again.")
 	} else if code := asker.KeyCode(); code != "" {
 		p.Record("Also asking on your phone. This computer's key: " + code)
 	}
 
-	cardCtx, stopCard := context.WithCancel(ctx)
-	defer stopCard()
+	cardCtx, stopCard := context.WithCancelCause(ctx)
+	defer stopCard(nil)
 	card := make(chan localSudoAnswer, 1)
 	go func() {
 		ans, err := p.Ask(cardCtx, sudoCard(command))
@@ -259,7 +283,12 @@ func askBoth(ctx context.Context, command string, p Prompter, asker SudoAsker, a
 
 	select {
 	case l := <-card:
-		stopPhone()
+		// With what was said here, for the phone to show.
+		var said error
+		if l.err == nil {
+			said = &AnsweredElsewhere{Allowed: allowsSudo(l.ans)}
+		}
+		stopPhone(said)
 		zero((<-phone).Password)
 		if l.err != nil {
 			return nil, SudoReply{}, l.err
@@ -267,7 +296,7 @@ func askBoth(ctx context.Context, command string, p Prompter, asker SudoAsker, a
 		return &l.ans, SudoReply{}, nil
 	case r := <-phone:
 		if r.Verdict == SudoAllowed || r.Verdict == SudoRefused {
-			stopCard()
+			stopCard(&AnsweredElsewhere{Allowed: r.Verdict == SudoAllowed, Device: r.where()})
 			if l := <-card; r.Verdict == SudoAllowed && l.err == nil && !allowsSudo(l.ans) {
 				zero(r.Password)
 				return &l.ans, SudoReply{}, nil
@@ -291,7 +320,7 @@ var errPhonePassword = errors.New("the password from the phone was rejected")
 
 // phoneGrant primes sudo with password (nil when none is needed) and returns
 // a grant for one command. password is zeroed.
-func phoneGrant(ctx context.Context, command string, env ExecEnv, policy *SudoPolicy, real string, password []byte) (*sudoGrant, error) {
+func phoneGrant(ctx context.Context, command string, env ExecEnv, policy *SudoPolicy, real string, password []byte, where string) (*sudoGrant, error) {
 	defer zero(password)
 	select {
 	case phoneSudoSlot <- struct{}{}:
@@ -322,7 +351,7 @@ func phoneGrant(ctx context.Context, command string, env ExecEnv, policy *SudoPo
 		drop()
 		return nil, err
 	}
-	recordSudo(env, "sudo allowed once from your phone: "+command)
+	recordSudo(env, "sudo allowed once on "+where+": "+command)
 	g.Note = "[sudo: allowed once by the user]"
 	inner := g.cleanup
 	g.cleanup = func() {

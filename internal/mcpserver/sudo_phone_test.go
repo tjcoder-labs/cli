@@ -91,6 +91,12 @@ func phoneRelay(t *testing.T, answer func(sudoQuestion) (int, any)) (*phoneAsker
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(body)
 	})
+	mux.HandleFunc("POST /s/sudo/ask-1/closed", func(w http.ResponseWriter, r *http.Request) {
+		var how sudoSettled
+		json.NewDecoder(r.Body).Decode(&how)
+		deleted <- how.Outcome
+		w.WriteHeader(204)
+	})
 	mux.HandleFunc("DELETE /s/sudo/ask-1", func(w http.ResponseWriter, r *http.Request) { deleted <- "ask-1"; w.WriteHeader(204) })
 	ts := httptest.NewTLSServer(mux)
 	t.Cleanup(ts.Close)
@@ -178,6 +184,21 @@ func TestPhoneSudoUnavailableAndWithdrawn(t *testing.T) {
 	case <-deleted:
 	case <-time.After(3 * time.Second):
 		t.Fatal("a question sent at the last moment must leave the phone too")
+	}
+	// The phone is told how it was answered here.
+	for allowed, want := range map[bool]string{true: "approved", false: "denied"} {
+		p, deleted = phoneRelay(t, func(sudoQuestion) (int, any) { return 200, map[string]any{"status": "pending"} })
+		here, answer := context.WithCancelCause(context.Background())
+		answer(&tools.AnsweredElsewhere{Allowed: allowed})
+		p.AskSudo(here, question)
+		select {
+		case got := <-deleted:
+			if got != want {
+				t.Fatalf("told %q, want %q", got, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("not told")
+		}
 	}
 	long := question
 	long.Command = "sudo echo " + strings.Repeat("x", sudoMaxCommand)

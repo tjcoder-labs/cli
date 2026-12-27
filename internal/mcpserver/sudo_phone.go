@@ -275,7 +275,8 @@ func (p *phoneAsker) AskSudo(ctx context.Context, ask tools.SudoAsk) tools.SudoR
 	select {
 	case path = <-sent:
 	case <-ctx.Done():
-		go func() { p.withdraw(context.WithoutCancel(ctx), <-sent) }()
+		how := settledHere(ctx)
+		go func() { p.withdraw(context.WithoutCancel(ctx), <-sent, how) }()
 		return none
 	}
 	if path == "" {
@@ -285,7 +286,7 @@ func (p *phoneAsker) AskSudo(ctx context.Context, ask tools.SudoAsk) tools.SudoR
 	defer func() {
 		if !decided {
 			// Answered here, or nobody waits any more.
-			go p.withdraw(context.WithoutCancel(ctx), path)
+			go p.withdraw(context.WithoutCancel(ctx), path, settledHere(ctx))
 		}
 	}()
 
@@ -312,7 +313,7 @@ func (p *phoneAsker) AskSudo(ctx context.Context, ask tools.SudoAsk) tools.SudoR
 		switch answer.Status {
 		case "approved":
 			decided = true
-			r := tools.SudoReply{Verdict: tools.SudoAllowed}
+			r := tools.SudoReply{Verdict: tools.SudoAllowed, Device: cleanComputerName(answer.Device)}
 			if answer.Sealed != nil {
 				pw, err := openSudoSeal(priv, digest, *answer.Sealed)
 				if err != nil {
@@ -324,7 +325,7 @@ func (p *phoneAsker) AskSudo(ctx context.Context, ask tools.SudoAsk) tools.SudoR
 			return r
 		case "denied":
 			decided = true
-			return tools.SudoReply{Verdict: tools.SudoRefused}
+			return tools.SudoReply{Verdict: tools.SudoRefused, Device: cleanComputerName(answer.Device)}
 		case "expired":
 			decided = true
 			return tools.SudoReply{Verdict: tools.SudoUnanswered}
@@ -351,14 +352,37 @@ func (p *phoneAsker) open(ctx context.Context, q *sudoQuestion) string {
 	return p.path + "/sudo/" + opened.ID
 }
 
-// withdraw takes the question off the phone.
-func (p *phoneAsker) withdraw(ctx context.Context, path string) {
+type sudoSettled struct {
+	Outcome string `json:"outcome"`
+	By      string `json:"by,omitempty"`
+}
+
+// settledHere is how the question ended on this computer.
+func settledHere(ctx context.Context) sudoSettled {
+	var here *tools.AnsweredElsewhere
+	if !errors.As(context.Cause(ctx), &here) {
+		return sudoSettled{Outcome: "expired"}
+	}
+	s := sudoSettled{Outcome: "denied", By: SharedComputerName()}
+	if here.Allowed {
+		s.Outcome = "approved"
+	}
+	return s
+}
+
+// withdraw takes the question off the phone, which shows how it ended.
+func (p *phoneAsker) withdraw(ctx context.Context, path string, how sudoSettled) {
 	if path == "" {
 		return
 	}
 	c, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if v, err := p.relay.request(c, "DELETE", path, p.token, nil); err == nil {
+	v, err := p.relay.request(c, "POST", path+"/closed", p.token, how)
+	if err != nil {
+		// A relay from before 1.1.850.
+		v, err = p.relay.request(c, "DELETE", path, p.token, nil)
+	}
+	if err == nil {
 		v.Body.Close()
 	}
 }
@@ -366,6 +390,7 @@ func (p *phoneAsker) withdraw(ctx context.Context, path string) {
 type sudoAnswer struct {
 	Status string      `json:"status"`
 	Sealed *sudoSealed `json:"sealed"`
+	Device string      `json:"device"`
 }
 
 func (p *phoneAsker) poll(ctx context.Context, path string) (*sudoAnswer, error) {

@@ -42,12 +42,14 @@ type waitingPrompter struct {
 	fakePrompter
 	cards     int
 	withdrawn int
+	cause     error
 }
 
 func (p *waitingPrompter) Ask(ctx context.Context, _ PromptRequest) (PromptAnswer, error) {
 	p.cards++
 	<-ctx.Done()
 	p.withdrawn++
+	p.cause = context.Cause(ctx)
 	return PromptAnswer{Index: -1, Cancelled: true}, ctx.Err()
 }
 
@@ -59,7 +61,7 @@ func TestPhoneApprovesWithPassword(t *testing.T) {
 	f := &fakeSudo{}
 	withFakeSudo(t, f)
 	pw := []byte("hunter2")
-	phone := &fakePhone{replies: []SudoReply{{Verdict: SudoAllowed, Password: pw}}}
+	phone := &fakePhone{replies: []SudoReply{{Verdict: SudoAllowed, Password: pw, Device: "moto g"}}}
 	card := &waitingPrompter{}
 	pol := &SudoPolicy{}
 	g, err := authorizeSudo(phoneCtx(phone), "sudo id", ExecEnv{Prompter: card, Sudo: pol})
@@ -74,6 +76,13 @@ func TestPhoneApprovesWithPassword(t *testing.T) {
 	}
 	if card.cards != 1 || card.withdrawn != 1 {
 		t.Fatalf("the card must show and go: %+v", card)
+	}
+	var on *AnsweredElsewhere
+	if !errors.As(card.cause, &on) || !on.Allowed || on.Device != "moto g" {
+		t.Fatalf("the card must know who approved: %v", card.cause)
+	}
+	if last := card.recorded[len(card.recorded)-1]; last != "sudo allowed once on moto g: sudo id" {
+		t.Fatalf("recorded %q", last)
 	}
 	if a := phone.asks[0]; a.Command != "sudo id" || a.Dir != "/work" || !a.NeedsPassword || a.User == "" {
 		t.Fatalf("wrong question %+v", a)
@@ -122,6 +131,10 @@ func TestPhoneDenies(t *testing.T) {
 	_, err := authorizeSudo(phoneCtx(&fakePhone{replies: []SudoReply{{Verdict: SudoRefused}}}), "sudo id", ExecEnv{Prompter: card, Sudo: &SudoPolicy{}})
 	if !errors.Is(err, errSudoDenied) || f.validated != 0 || card.withdrawn != 1 {
 		t.Fatalf("got %v, %+v", err, card)
+	}
+	var on *AnsweredElsewhere
+	if !errors.As(card.cause, &on) || on.Allowed || on.Device != "your phone" {
+		t.Fatalf("the card must say that it was denied there: %v", card.cause)
 	}
 }
 
